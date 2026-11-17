@@ -3,9 +3,11 @@
     .align 4
     stdout_handle: .long 0
     stdin_handle:  .long 0
+    heap_handle:   .long 0
     bytes_rw:      .long 0
     newline_str:   .asciz "\r\n"
     null_str:      .asciz "(null)"
+    bounds_panic_fmt: .asciz "\r\n[Itsuki Panic] Indice fuera de rango en %s:%d:\r\n  Acceso a %s[%d], pero el arreglo solo tiene %d elementos.\r\n\r\n"
 
     rand_seed:     .long 1
 
@@ -30,8 +32,14 @@
 .globl _fundamental_println_empty
 .globl _fundamental_print_int
 .globl _fundamental_println_int
+.globl _fundamental_print_uint
+.globl fundamental_print_uint
+.globl _fundamental_println_uint
+.globl fundamental_println_uint
 .globl _fundamental_read_str
 .globl _fundamental_read_int
+.globl _itsuki_panic_bounds
+.globl itsuki_panic_bounds
 
 # Memoria dinamica y buffers
 .globl _fundamental_malloc
@@ -173,6 +181,16 @@ _get_stdin:
     call _GetStdHandle@4
     mov [stdin_handle], eax
 .got_stdin:
+    ret
+
+# Helper: Obtener handle del Heap del proceso (en cache)
+_get_heap:
+    mov eax, [heap_handle]
+    test eax, eax
+    jnz .got_heap
+    call _GetProcessHeap@0
+    mov [heap_handle], eax
+.got_heap:
     ret
 
 # Helper: Imprimir buffer con longitud en EDX
@@ -476,6 +494,33 @@ _fundamental_println_int:
     pop ebp
     ret
 
+# _fundamental_print_uint(unsigned int val)
+_fundamental_print_uint:
+fundamental_print_uint:
+    push ebp
+    mov ebp, esp
+
+    mov eax, [ebp + 8]
+    call _uint_to_str
+    call _write_raw
+
+    pop ebp
+    ret
+
+# _fundamental_println_uint(unsigned int val)
+_fundamental_println_uint:
+fundamental_println_uint:
+    push ebp
+    mov ebp, esp
+
+    push dword ptr [ebp + 8]
+    call _fundamental_print_uint
+    add esp, 4
+    call _fundamental_println_empty
+
+    pop ebp
+    ret
+
 # _fundamental_printf(char* format, ...)
 # Implementacion 100% nativa en ensamblador x86 independiente de libc
 _fundamental_printf:
@@ -640,6 +685,196 @@ _printf:
     pop ebx
     pop ebp
     ret
+
+# itsuki_format_string(char* format, ...) -> char*
+# Formatea una cadena interpolada f"..." en memoria y retorna su puntero en EAX
+.globl _itsuki_format_string
+.globl itsuki_format_string
+_itsuki_format_string:
+itsuki_format_string:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push esi
+    push edi
+
+    mov dword ptr [printf_buf_len], 0
+    mov esi, [ebp + 8]          # format string
+    test esi, esi
+    jz .fstr_done
+
+    lea ebx, [ebp + 12]         # ebx = puntero al siguiente argumento en la pila
+
+.fstr_loop:
+    mov al, [esi]
+    test al, al
+    jz .fstr_done
+
+    cmp al, '%'
+    jne .fstr_literal_chunk
+
+    inc esi
+    mov al, [esi]
+    test al, al
+    jz .fstr_done
+
+    cmp al, 'd'
+    je .fstr_int
+    cmp al, 'i'
+    je .fstr_int
+    cmp al, 'u'
+    je .fstr_uint
+    cmp al, 'x'
+    je .fstr_hex
+    cmp al, 'X'
+    je .fstr_hex
+    cmp al, 's'
+    je .fstr_str
+    cmp al, 'p'
+    je .fstr_ptr
+    cmp al, 'c'
+    je .fstr_char
+    cmp al, '%'
+    je .fstr_percent
+
+    mov byte ptr [one_char_buf], '%'
+    mov eax, offset one_char_buf
+    mov edx, 1
+    call _printf_append
+    mov al, [esi]
+    mov [one_char_buf], al
+    mov eax, offset one_char_buf
+    mov edx, 1
+    call _printf_append
+    inc esi
+    jmp .fstr_loop
+
+.fstr_int:
+    mov eax, [ebx]
+    add ebx, 4
+    call _int_to_str
+    call _printf_append
+    inc esi
+    jmp .fstr_loop
+
+.fstr_uint:
+    mov eax, [ebx]
+    add ebx, 4
+    call _uint_to_str
+    call _printf_append
+    inc esi
+    jmp .fstr_loop
+
+.fstr_hex:
+    mov eax, [ebx]
+    add ebx, 4
+    call _int_to_hex
+    call _printf_append
+    inc esi
+    jmp .fstr_loop
+
+.fstr_str:
+    mov eax, [ebx]
+    add ebx, 4
+    test eax, eax
+    jz .fstr_null_str
+    push eax
+    mov edi, eax
+    xor edx, edx
+.fstr_str_len:
+    cmp byte ptr [edi + edx], 0
+    je .fstr_str_got_len
+    inc edx
+    jmp .fstr_str_len
+.fstr_str_got_len:
+    pop eax
+    call _printf_append
+    jmp .fstr_str_end
+.fstr_null_str:
+    mov eax, offset null_str
+    mov edx, 6
+    call _printf_append
+.fstr_str_end:
+    inc esi
+    jmp .fstr_loop
+
+.fstr_ptr:
+    mov eax, [ebx]
+    add ebx, 4
+    call _ptr_to_hex
+    call _printf_append
+    inc esi
+    jmp .fstr_loop
+
+.fstr_char:
+    mov eax, [ebx]
+    add ebx, 4
+    mov [one_char_buf], al
+    mov eax, offset one_char_buf
+    mov edx, 1
+    call _printf_append
+    inc esi
+    jmp .fstr_loop
+
+.fstr_percent:
+    mov byte ptr [one_char_buf], '%'
+    mov eax, offset one_char_buf
+    mov edx, 1
+    call _printf_append
+    inc esi
+    jmp .fstr_loop
+
+.fstr_literal_chunk:
+    mov edi, esi
+.find_fstr_chunk_end:
+    mov al, [edi]
+    test al, al
+    jz .found_fstr_chunk
+    cmp al, '%'
+    je .found_fstr_chunk
+    inc edi
+    jmp .find_fstr_chunk_end
+
+.found_fstr_chunk:
+    mov edx, edi
+    sub edx, esi
+    mov eax, esi
+    call _printf_append
+    mov esi, edi
+    jmp .fstr_loop
+
+.fstr_done:
+    mov edi, offset printf_buf
+    add edi, [printf_buf_len]
+    mov byte ptr [edi], 0
+    mov eax, offset printf_buf
+
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
+# itsuki_panic_bounds(index, bound, line, arr_name, filename)
+.globl _itsuki_panic_bounds
+.globl itsuki_panic_bounds
+_itsuki_panic_bounds:
+itsuki_panic_bounds:
+    push ebp
+    mov ebp, esp
+    push dword ptr [ebp + 12]   # bound
+    push dword ptr [ebp + 8]    # index
+    push dword ptr [ebp + 20]   # arr_name
+    push dword ptr [ebp + 16]   # line
+    push dword ptr [ebp + 24]   # filename
+    push offset bounds_panic_fmt
+    call _fundamental_printf
+    add esp, 24
+    push 1
+    call _fundamental_exit
+    pop ebp
+    ret
+
 
 # Helper: Añade EDX bytes desde EAX al buffer de printf y vacía si excede 1900 bytes
 _printf_append:
@@ -846,7 +1081,7 @@ _malloc:
 .malloc_valid_size:
     mov ebx, eax
 
-    call _GetProcessHeap@0  # EAX = heap handle
+    call _get_heap          # EAX = heap handle (en cache)
     test eax, eax
     jz .malloc_fail
 
@@ -874,7 +1109,7 @@ _free:
     test ebx, ebx
     jz .free_done           # free(NULL) es seguro
 
-    call _GetProcessHeap@0  # EAX = heap handle
+    call _get_heap          # EAX = heap handle (en cache)
     test eax, eax
     jz .free_done
 
@@ -931,7 +1166,7 @@ _realloc:
     jmp .realloc_done
 
 .realloc_valid_size:
-    call _GetProcessHeap@0
+    call _get_heap          # EAX = heap handle (en cache)
     test eax, eax
     jz .realloc_fail
 
@@ -2512,6 +2747,349 @@ _set_char_at:
     jz .set_char_at_done
     mov [edx + ecx], al
 .set_char_at_done:
+    pop ebp
+    ret
+
+# ========================================================
+# Rutinas SIMD Vectoriales Nativas (SSE2 128-bit) para x86
+# ========================================================
+.globl _fundamental_simd_add_i32
+.globl _simd_add_i32
+.globl fundamental_simd_add_i32
+.globl simd_add_i32
+_fundamental_simd_add_i32:
+_simd_add_i32:
+fundamental_simd_add_i32:
+simd_add_i32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    push ebx
+    mov esi, [ebp + 8]
+    mov ebx, [ebp + 12]
+    mov edi, [ebp + 16]
+    mov ecx, [ebp + 20]
+    xor edx, edx
+.simd_add_i32_loop:
+    lea eax, [edx + 4]
+    cmp eax, ecx
+    jg .simd_add_i32_tail
+    movdqu xmm0, [esi + edx*4]
+    movdqu xmm1, [ebx + edx*4]
+    paddd xmm0, xmm1
+    movdqu [edi + edx*4], xmm0
+    add edx, 4
+    jmp .simd_add_i32_loop
+.simd_add_i32_tail:
+    cmp edx, ecx
+    jge .simd_add_i32_done
+    mov eax, [esi + edx*4]
+    add eax, [ebx + edx*4]
+    mov [edi + edx*4], eax
+    inc edx
+    jmp .simd_add_i32_tail
+.simd_add_i32_done:
+    pop ebx
+    pop edi
+    pop esi
+    pop ebp
+    ret
+
+.globl _fundamental_simd_sub_i32
+.globl _simd_sub_i32
+.globl fundamental_simd_sub_i32
+.globl simd_sub_i32
+_fundamental_simd_sub_i32:
+_simd_sub_i32:
+fundamental_simd_sub_i32:
+simd_sub_i32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    push ebx
+    mov esi, [ebp + 8]
+    mov ebx, [ebp + 12]
+    mov edi, [ebp + 16]
+    mov ecx, [ebp + 20]
+    xor edx, edx
+.simd_sub_i32_loop:
+    lea eax, [edx + 4]
+    cmp eax, ecx
+    jg .simd_sub_i32_tail
+    movdqu xmm0, [esi + edx*4]
+    movdqu xmm1, [ebx + edx*4]
+    psubd xmm0, xmm1
+    movdqu [edi + edx*4], xmm0
+    add edx, 4
+    jmp .simd_sub_i32_loop
+.simd_sub_i32_tail:
+    cmp edx, ecx
+    jge .simd_sub_i32_done
+    mov eax, [esi + edx*4]
+    sub eax, [ebx + edx*4]
+    mov [edi + edx*4], eax
+    inc edx
+    jmp .simd_sub_i32_tail
+.simd_sub_i32_done:
+    pop ebx
+    pop edi
+    pop esi
+    pop ebp
+    ret
+
+.globl _fundamental_simd_mul_i32
+.globl _simd_mul_i32
+.globl fundamental_simd_mul_i32
+.globl simd_mul_i32
+_fundamental_simd_mul_i32:
+_simd_mul_i32:
+fundamental_simd_mul_i32:
+simd_mul_i32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    push ebx
+    mov esi, [ebp + 8]
+    mov ebx, [ebp + 12]
+    mov edi, [ebp + 16]
+    mov ecx, [ebp + 20]
+    xor edx, edx
+.simd_mul_i32_loop:
+    cmp edx, ecx
+    jge .simd_mul_i32_done
+    mov eax, [esi + edx*4]
+    imul eax, [ebx + edx*4]
+    mov [edi + edx*4], eax
+    inc edx
+    jmp .simd_mul_i32_loop
+.simd_mul_i32_done:
+    pop ebx
+    pop edi
+    pop esi
+    pop ebp
+    ret
+
+.globl _fundamental_simd_add_f32
+.globl _simd_add_f32
+.globl fundamental_simd_add_f32
+.globl simd_add_f32
+_fundamental_simd_add_f32:
+_simd_add_f32:
+fundamental_simd_add_f32:
+simd_add_f32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    push ebx
+    mov esi, [ebp + 8]
+    mov ebx, [ebp + 12]
+    mov edi, [ebp + 16]
+    mov ecx, [ebp + 20]
+    xor edx, edx
+.simd_add_f32_loop:
+    lea eax, [edx + 4]
+    cmp eax, ecx
+    jg .simd_add_f32_tail
+    movups xmm0, [esi + edx*4]
+    movups xmm1, [ebx + edx*4]
+    addps xmm0, xmm1
+    movups [edi + edx*4], xmm0
+    add edx, 4
+    jmp .simd_add_f32_loop
+.simd_add_f32_tail:
+    cmp edx, ecx
+    jge .simd_add_f32_done
+    movss xmm0, [esi + edx*4]
+    addss xmm0, [ebx + edx*4]
+    movss [edi + edx*4], xmm0
+    inc edx
+    jmp .simd_add_f32_tail
+.simd_add_f32_done:
+    pop ebx
+    pop edi
+    pop esi
+    pop ebp
+    ret
+
+.globl _fundamental_simd_sub_f32
+.globl _simd_sub_f32
+.globl fundamental_simd_sub_f32
+.globl simd_sub_f32
+_fundamental_simd_sub_f32:
+_simd_sub_f32:
+fundamental_simd_sub_f32:
+simd_sub_f32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    push ebx
+    mov esi, [ebp + 8]
+    mov ebx, [ebp + 12]
+    mov edi, [ebp + 16]
+    mov ecx, [ebp + 20]
+    xor edx, edx
+.simd_sub_f32_loop:
+    lea eax, [edx + 4]
+    cmp eax, ecx
+    jg .simd_sub_f32_tail
+    movups xmm0, [esi + edx*4]
+    movups xmm1, [ebx + edx*4]
+    subps xmm0, xmm1
+    movups [edi + edx*4], xmm0
+    add edx, 4
+    jmp .simd_sub_f32_loop
+.simd_sub_f32_tail:
+    cmp edx, ecx
+    jge .simd_sub_f32_done
+    movss xmm0, [esi + edx*4]
+    subss xmm0, [ebx + edx*4]
+    movss [edi + edx*4], xmm0
+    inc edx
+    jmp .simd_sub_f32_tail
+.simd_sub_f32_done:
+    pop ebx
+    pop edi
+    pop esi
+    pop ebp
+    ret
+
+.globl _fundamental_simd_mul_f32
+.globl _simd_mul_f32
+.globl fundamental_simd_mul_f32
+.globl simd_mul_f32
+_fundamental_simd_mul_f32:
+_simd_mul_f32:
+fundamental_simd_mul_f32:
+simd_mul_f32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    push ebx
+    mov esi, [ebp + 8]
+    mov ebx, [ebp + 12]
+    mov edi, [ebp + 16]
+    mov ecx, [ebp + 20]
+    xor edx, edx
+.simd_mul_f32_loop:
+    lea eax, [edx + 4]
+    cmp eax, ecx
+    jg .simd_mul_f32_tail
+    movups xmm0, [esi + edx*4]
+    movups xmm1, [ebx + edx*4]
+    mulps xmm0, xmm1
+    movups [edi + edx*4], xmm0
+    add edx, 4
+    jmp .simd_mul_f32_loop
+.simd_mul_f32_tail:
+    cmp edx, ecx
+    jge .simd_mul_f32_done
+    movss xmm0, [esi + edx*4]
+    mulss xmm0, [ebx + edx*4]
+    movss [edi + edx*4], xmm0
+    inc edx
+    jmp .simd_mul_f32_tail
+.simd_mul_f32_done:
+    pop ebx
+    pop edi
+    pop esi
+    pop ebp
+    ret
+
+.globl _fundamental_simd_dot_f32
+.globl _simd_dot_f32
+.globl fundamental_simd_dot_f32
+.globl simd_dot_f32
+_fundamental_simd_dot_f32:
+_simd_dot_f32:
+fundamental_simd_dot_f32:
+simd_dot_f32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push ebx
+    sub esp, 16
+    mov esi, [ebp + 8]
+    mov ebx, [ebp + 12]
+    mov ecx, [ebp + 16]
+    xorps xmm2, xmm2
+    xor edx, edx
+.simd_dot_loop:
+    lea eax, [edx + 4]
+    cmp eax, ecx
+    jg .simd_dot_tail
+    movups xmm0, [esi + edx*4]
+    movups xmm1, [ebx + edx*4]
+    mulps xmm0, xmm1
+    addps xmm2, xmm0
+    add edx, 4
+    jmp .simd_dot_loop
+.simd_dot_tail:
+    movups [esp], xmm2
+    movss xmm0, [esp]
+    addss xmm0, [esp + 4]
+    addss xmm0, [esp + 8]
+    addss xmm0, [esp + 12]
+.simd_dot_tail_loop:
+    cmp edx, ecx
+    jge .simd_dot_done
+    movss xmm1, [esi + edx*4]
+    mulss xmm1, [ebx + edx*4]
+    addss xmm0, xmm1
+    inc edx
+    jmp .simd_dot_tail_loop
+.simd_dot_done:
+    movss [esp], xmm0
+    fld dword ptr [esp]
+    add esp, 16
+    pop ebx
+    pop esi
+    pop ebp
+    ret
+
+.globl _fundamental_simd_scale_f32
+.globl _simd_scale_f32
+.globl fundamental_simd_scale_f32
+.globl simd_scale_f32
+_fundamental_simd_scale_f32:
+_simd_scale_f32:
+fundamental_simd_scale_f32:
+simd_scale_f32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    mov esi, [ebp + 8]
+    movss xmm1, [ebp + 12]
+    shufps xmm1, xmm1, 0
+    mov edi, [ebp + 16]
+    mov ecx, [ebp + 20]
+    xor edx, edx
+.simd_scale_f32_loop:
+    lea eax, [edx + 4]
+    cmp eax, ecx
+    jg .simd_scale_f32_tail
+    movups xmm0, [esi + edx*4]
+    mulps xmm0, xmm1
+    movups [edi + edx*4], xmm0
+    add edx, 4
+    jmp .simd_scale_f32_loop
+.simd_scale_f32_tail:
+    cmp edx, ecx
+    jge .simd_scale_f32_done
+    movss xmm0, [esi + edx*4]
+    mulss xmm0, xmm1
+    movss [edi + edx*4], xmm0
+    inc edx
+    jmp .simd_scale_f32_tail
+.simd_scale_f32_done:
+    pop edi
+    pop esi
     pop ebp
     ret
 

@@ -1193,7 +1193,7 @@ static char* clean_directive_comments(const char* str, int* in_block_comment) {
 
 static void preprocess_internal(const char* source, const char* filepath, Buffer* out) {
     if (current_include_depth >= MAX_INCLUDE_DEPTH) {
-        printf("[Itsuki Error] Profundidad maxima de #include excedida (%d) en '%s'\n", MAX_INCLUDE_DEPTH, filepath);
+        printf("%s %s Error %s Profundidad maxima de #include excedida (%d) en '%s'\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), MAX_INCLUDE_DEPTH, filepath);
         exit(1);
     }
     current_include_depth++;
@@ -1207,10 +1207,12 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
     }
     int line_number = 1;
     int in_block_comment = 0;
+    Buffer* line_buf = buf_new(256);
 
     while (*p != '\0') {
         // Unir líneas continuadas con backslash '\'
-        Buffer* line_buf = buf_new(128);
+        line_buf->length = 0;
+        line_buf->data[0] = '\0';
         while (*p != '\0') {
             if (*p == '\\') {
                 const char* peek = p + 1;
@@ -1273,7 +1275,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 }
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1295,7 +1296,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 }
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1315,7 +1315,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 }
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1336,13 +1335,12 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                         top->currently_active = 0;
                     }
                 } else {
-                    printf("[Itsuki Error] #elif sin #if correspondiente en '%s':%d\n", filepath, line_number);
+                    printf("%s %s Error %s #elif sin #if correspondiente en '%s':%d\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), filepath, line_number);
                     exit(1);
                 }
                 free(clean_args);
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1357,12 +1355,11 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                         top->currently_active = 0;
                     }
                 } else {
-                    printf("[Itsuki Error] #else sin #if correspondiente en '%s':%d\n", filepath, line_number);
+                    printf("%s %s Error %s #else sin #if correspondiente en '%s':%d\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), filepath, line_number);
                     exit(1);
                 }
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1371,12 +1368,11 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 if (if_depth > 0) {
                     if_depth--;
                 } else {
-                    printf("[Itsuki Error] #endif sin #if correspondiente en '%s':%d\n", filepath, line_number);
+                    printf("%s %s Error %s #endif sin #if correspondiente en '%s':%d\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), filepath, line_number);
                     exit(1);
                 }
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1384,7 +1380,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
             if (!is_emitting()) {
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1439,7 +1434,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 }
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1452,7 +1446,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 preprocessor_undef(macro_name);
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1574,7 +1567,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                         if (is_pragma_once(resolved_path)) {
                             buf_append_char(out, '\n');
                             line_number++;
-                            buf_free(line_buf);
                             continue;
                         }
 
@@ -1610,7 +1602,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                     }
                 }
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1625,14 +1616,13 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 free(clean_args);
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
             // 11. #error
             if (strcmp(directive, "error") == 0) {
                 char* clean_args = clean_directive_comments(trimmed, &in_block_comment);
-                printf("[Itsuki Error de Preprocesador] %s (%s:%d)\n", clean_args, filepath, line_number);
+                printf("%s %s Error de Preprocesador %s %s (%s:%d)\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), clean_args, filepath, line_number);
                 free(clean_args);
                 exit(1);
             }
@@ -1640,11 +1630,10 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
             // 12. #warning
             if (strcmp(directive, "warning") == 0) {
                 char* clean_args = clean_directive_comments(trimmed, &in_block_comment);
-                printf("[Itsuki Aviso de Preprocesador] %s (%s:%d)\n", clean_args, filepath, line_number);
+                printf("%s %s Aviso de Preprocesador %s %s (%s:%d)\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), clean_args, filepath, line_number);
                 free(clean_args);
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
 
@@ -1654,7 +1643,6 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
                 buf_append_str(out, line);
                 buf_append_char(out, '\n');
                 line_number++;
-                buf_free(line_buf);
                 continue;
             }
         }
@@ -1682,9 +1670,9 @@ static void preprocess_internal(const char* source, const char* filepath, Buffer
         }
 
         line_number++;
-        buf_free(line_buf);
     }
 
+    buf_free(line_buf);
     current_include_depth--;
 }
 
@@ -1706,8 +1694,8 @@ char* preprocess_source(const char* source, const char* filepath) {
     preprocess_internal(source, filepath ? filepath : "main.suki", out);
 
     if (if_depth > 0) {
-        printf("[Itsuki Error] Directiva condicional '#if' sin cerrar en '%s':%d\n",
-               if_stack[if_depth - 1].file, if_stack[if_depth - 1].line);
+        printf("%s %s Error %s Directiva condicional '#if' sin cerrar en '%s':%d\n",
+               diag_bracket_l(), itsuki_name(), diag_bracket_r(), if_stack[if_depth - 1].file, if_stack[if_depth - 1].line);
         exit(1);
     }
 

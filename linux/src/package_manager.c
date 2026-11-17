@@ -1,4 +1,5 @@
 #include "package_manager.h"
+#include "diagnostics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -307,22 +308,22 @@ int pkg_install(const char* repo_arg) {
 
     char git_cmd[2048];
     if (dir_exists(target_dir)) {
-        printf("[Itsuki PM] La libreria ya existe en el sistema. Actualizando con 'git pull'...\n\n");
+        printf("%s %s PM %s La libreria ya existe en el sistema. Actualizando con 'git pull'...\n\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
         snprintf(git_cmd, sizeof(git_cmd), "git -C \"%s\" pull", target_dir);
     } else {
-        printf("[Itsuki PM] Clonando repositorio con Git...\n\n");
+        printf("%s %s PM %s Clonando repositorio con Git...\n\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
         snprintf(git_cmd, sizeof(git_cmd), "git clone --depth 1 \"%s\" \"%s\"", url, target_dir);
     }
 
     int res = system(git_cmd);
     if (res != 0) {
-        printf("\n[Itsuki PM] [ERROR] Fallo al clonar o actualizar el repositorio (codigo %d).\n", res);
-        printf("[Itsuki PM] Asegurate de tener 'git' instalado en tu terminal y conexion a internet.\n\n");
+        printf("\n%s %s PM %s %sERROR%s Fallo al clonar o actualizar el repositorio (codigo %d).\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), diag_bracket_l(), diag_bracket_r(), res);
+        printf("%s %s PM %s Asegurate de tener 'git' instalado en tu terminal y conexion a internet.\n\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
         return 1;
     }
 
-    printf("\n[Itsuki PM] [OK] Libreria '%s' instalada correctamente!\n", pkg_name);
-    printf("[Itsuki PM] Para usarla en cualquier codigo .suki de tu sistema, escribe:\n");
+    printf("\n%s %s PM %s %sOK%s Libreria '%s' instalada correctamente!\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), diag_bracket_l(), diag_bracket_r(), pkg_name);
+    printf("%s %s PM %s Para usarla en cualquier codigo .suki de tu sistema, escribe:\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
     printf("            #include <%s.huki>\n\n", pkg_name);
     return 0;
 }
@@ -342,11 +343,11 @@ int pkg_uninstall(const char* pkg_name) {
     snprintf(target_dir, sizeof(target_dir), "%s%c%s", packages_dir, PATH_SEP, pkg_name);
 
     if (!dir_exists(target_dir)) {
-        printf("[Itsuki PM] La libreria '%s' no esta instalada en:\n  %s\n\n", pkg_name, target_dir);
+        printf("%s %s PM %s La libreria '%s' no esta instalada en:\n  %s\n\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), pkg_name, target_dir);
         return 1;
     }
 
-    printf("[Itsuki PM] Desinstalando libreria '%s'...\n", pkg_name);
+    printf("%s %s PM %s Desinstalando libreria '%s'...\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), pkg_name);
 
     char rm_cmd[2048];
 #ifdef _WIN32
@@ -357,11 +358,11 @@ int pkg_uninstall(const char* pkg_name) {
 
     int res = system(rm_cmd);
     if (res != 0 || dir_exists(target_dir)) {
-        printf("[Itsuki PM] [ERROR] No se pudo eliminar el directorio '%s'.\n\n", target_dir);
+        printf("%s %s PM %s %sERROR%s No se pudo eliminar el directorio '%s'.\n\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), diag_bracket_l(), diag_bracket_r(), target_dir);
         return 1;
     }
 
-    printf("[Itsuki PM] [OK] Libreria '%s' desinstalada exitosamente.\n\n", pkg_name);
+    printf("%s %s PM %s %sOK%s Libreria '%s' desinstalada exitosamente.\n\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), diag_bracket_l(), diag_bracket_r(), pkg_name);
     return 0;
 }
 

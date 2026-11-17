@@ -7,78 +7,79 @@ namespace fundamental {
     };
 
     typedef int size_t;
+    typedef uint64 usize;
     typedef int int32;
     typedef char int8;
     typedef int bool_t;
 
-    fn malloc(size: int) -> int*;
-    fn free(ptr: int*) -> void;
-    fn calloc(num: int, size: int) -> int*;
-    fn realloc(ptr: int*, new_size: int) -> int*;
-    fn memset(dest: int*, value: int, count: int) -> int*;
-    fn memcpy(dest: int*, src: int*, count: int) -> int*;
-    fn memmove(dest: int*, src: int*, count: int) -> int*;
-    fn memcmp(s1: int*, s2: int*, count: int) -> int;
+    func malloc(size: int) -> int*;
+    func free(ptr: int*) -> void;
+    func calloc(num: int, size: int) -> int*;
+    func realloc(ptr: int*, new_size: int) -> int*;
+    func memset(dest: int*, value: int, count: int) -> int*;
+    func memcpy(dest: int*, src: int*, count: int) -> int*;
+    func memmove(dest: int*, src: int*, count: int) -> int*;
+    func memcmp(s1: int*, s2: int*, count: int) -> int;
 
-    fn strlen(str: char*) -> int;
-    fn strcpy(dest: char*, src: char*) -> char*;
-    fn strncpy(dest: char*, src: char*, n: int) -> char*;
-    fn strcat(dest: char*, src: char*) -> char*;
-    fn strncat(dest: char*, src: char*, n: int) -> char*;
-    fn strcmp(s1: char*, s2: char*) -> int;
-    fn strncmp(s1: char*, s2: char*, n: int) -> int;
-    fn strchr(str: char*, c: int) -> char*;
-    fn strrchr(str: char*, c: int) -> char*;
-    fn strstr(haystack: char*, needle: char*) -> char*;
-    fn strdup(src: char*) -> char*;
-    fn char_at(str: char*, index: int) -> int;
-    fn set_char_at(str: char*, index: int, ch: int) -> void;
+    func strlen(str: char*) -> int;
+    func strcpy(dest: char*, src: char*) -> char*;
+    func strncpy(dest: char*, src: char*, n: int) -> char*;
+    func strcat(dest: char*, src: char*) -> char*;
+    func strncat(dest: char*, src: char*, n: int) -> char*;
+    func strcmp(s1: char*, s2: char*) -> int;
+    func strncmp(s1: char*, s2: char*, n: int) -> int;
+    func strchr(str: char*, c: int) -> char*;
+    func strrchr(str: char*, c: int) -> char*;
+    func strstr(haystack: char*, needle: char*) -> char*;
+    func strdup(src: char*) -> char*;
+    func char_at(str: char*, index: int) -> int;
+    func set_char_at(str: char*, index: int, ch: int) -> void;
 
-    fn is_digit(c: int) -> int;
-    fn is_alpha(c: int) -> int;
-    fn is_alnum(c: int) -> int;
-    fn is_space(c: int) -> int;
-    fn is_upper(c: int) -> int;
-    fn is_lower(c: int) -> int;
-    fn is_xdigit(c: int) -> int;
-    fn to_upper(c: int) -> int;
-    fn to_lower(c: int) -> int;
+    func is_digit(c: int) -> int;
+    func is_alpha(c: int) -> int;
+    func is_alnum(c: int) -> int;
+    func is_space(c: int) -> int;
+    func is_upper(c: int) -> int;
+    func is_lower(c: int) -> int;
+    func is_xdigit(c: int) -> int;
+    func to_upper(c: int) -> int;
+    func to_lower(c: int) -> int;
 
-    fn atoi(str: char*) -> int;
-    fn itoa(val: int, dest: char*, radix: int) -> char*;
-    fn htoi(str: char*) -> int;
+    func atoi(str: char*) -> int;
+    func itoa(val: int, dest: char*, radix: int) -> char*;
+    func htoi(str: char*) -> int;
 
-    fn abs(x: int) -> int;
-    fn min(a: int, b: int) -> int;
-    fn max(a: int, b: int) -> int;
-    fn clamp(val: int, min_val: int, max_val: int) -> int;
-    fn pow(base: int, exp: int) -> int;
-    fn sqrt(x: int) -> int;
-    fn gcd(a: int, b: int) -> int;
-    fn lcm(a: int, b: int) -> int;
-    fn rand() -> int;
-    fn srand(seed: int) -> void;
+    func abs(x: int) -> int;
+    func min(a: int, b: int) -> int;
+    func max(a: int, b: int) -> int;
+    func clamp(val: int, min_val: int, max_val: int) -> int;
+    func pow(base: int, exp: int) -> int;
+    func sqrt(x: int) -> int;
+    func gcd(a: int, b: int) -> int;
+    func lcm(a: int, b: int) -> int;
+    func rand() -> int;
+    func srand(seed: int) -> void;
 
-    fn exit(code: int) -> void;
-    fn sleep(ms: int) -> void;
-    fn get_tick_count() -> int;
-    fn time() -> int;
+    func exit(code: int) -> void;
+    func sleep(ms: int) -> void;
+    func get_tick_count() -> int;
+    func time() -> int;
 
-    fn putchar(c: int) -> int;
-    fn getchar() -> int;
-    fn puts(str: char*) -> int;
-    fn printf(fmt: char*, ...) -> void;
-    fn print(fmt: char*, ...) -> void;
-    fn println(fmt: char*, ...) -> void;
-    fn read_str(buf: char*) -> void;
-    fn read_int(dest: int*) -> void;
+    func putchar(c: int) -> int;
+    func getchar() -> int;
+    func puts(str: char*) -> int;
+    func printf(fmt: char*, ...) -> void;
+    func print(fmt: char*, ...) -> void;
+    func println(fmt: char*, ...) -> void;
+    func read_str(buf: char*) -> void;
+    func read_int(dest: int*) -> void;
 
-    fn file_exists(path: char*) -> int;
-    fn file_size(path: char*) -> int;
-    fn file_read_all(path: char*, buffer: char*, max_len: int) -> int;
-    fn file_write_all(path: char*, content: char*) -> int;
-    fn file_append(path: char*, content: char*) -> int;
-    fn file_remove(path: char*) -> int;
+    func file_exists(path: char*) -> int;
+    func file_size(path: char*) -> int;
+    func file_read_all(path: char*, buffer: char*, max_len: int) -> int;
+    func file_write_all(path: char*, content: char*) -> int;
+    func file_append(path: char*, content: char*) -> int;
+    func file_remove(path: char*) -> int;
 
     // Vector dinamico de enteros
     struct Vector {
@@ -87,15 +88,81 @@ namespace fundamental {
         int capacity;
     };
 
-    fn vector_init(v: struct Vector*, initial_cap: int) -> void;
-    fn vector_push(v: struct Vector*, val: int) -> void;
-    fn vector_pop(v: struct Vector*) -> int;
-    inline fn vector_get(v: struct Vector*, idx: int) -> int;
-    inline fn vector_set(v: struct Vector*, idx: int, val: int) -> void;
-    fn vector_free(v: struct Vector*) -> void;
+    func vector_init(v: struct Vector*, initial_cap: int) -> void;
+    func vector_push(v: struct Vector*, val: int) -> void;
+    func vector_pop(v: struct Vector*) -> int;
+    inline func vector_get(v: struct Vector*, idx: int) -> int;
+    inline func vector_set(v: struct Vector*, idx: int, val: int) -> void;
+    func vector_free(v: struct Vector*) -> void;
 
     // Algoritmos clasicos
-    fn qsort(arr: int*, low: int, high: int) -> void;
-    fn binary_search(arr: int*, n: int, target: int) -> int;
-    fn reverse_array(arr: int*, n: int) -> void;
+    func qsort(arr: int*, low: int, high: int) -> void;
+    func binary_search(arr: int*, n: int, target: int) -> int;
+    func reverse_array(arr: int*, n: int) -> void;
+
+    // SIMD Vectorization (SSE2 128-bit)
+    func simd_add_i32(a: int*, b: int*, res: int*, count: int) -> void;
+    func simd_sub_i32(a: int*, b: int*, res: int*, count: int) -> void;
+    func simd_mul_i32(a: int*, b: int*, res: int*, count: int) -> void;
+    func simd_dot_i32(a: int*, b: int*, count: int) -> int;
+    func simd_set_i32(res: int*, val: int, count: int) -> void;
+    func simd_min_i32(a: int*, b: int*, res: int*, count: int) -> void;
+    func simd_max_i32(a: int*, b: int*, res: int*, count: int) -> void;
+    func simd_add_f32(a: float*, b: float*, res: float*, count: int) -> void;
+    func simd_sub_f32(a: float*, b: float*, res: float*, count: int) -> void;
+    func simd_mul_f32(a: float*, b: float*, res: float*, count: int) -> void;
+    func simd_dot_f32(a: float*, b: float*, count: int) -> float;
+    func simd_scale_f32(a: float*, factor: float, res: float*, count: int) -> void;
+
+    // Arena / Bump Memory Allocator (Zero-Cost O(1) Allocation)
+    struct Arena {
+        char* buffer;
+        uint64 capacity;
+        uint64 offset;
+    };
+
+    func arena_create(capacity: uint64) -> struct Arena*;
+    func arena_alloc(arena: struct Arena*, size: uint64) -> void*;
+    func arena_reset(arena: struct Arena*) -> void;
+    func arena_destroy(arena: struct Arena*) -> void;
+    func arena_used(arena: struct Arena*) -> uint64;
+    func arena_capacity(arena: struct Arena*) -> uint64;
+
+    // Slab / Object Pool Memory Allocator (Ultra-Fast O(1) Fixed-Size Allocator)
+    struct SlabPool {
+        char* memory;
+        void* free_list;
+        uint64 item_size;
+        uint64 capacity;
+        uint64 used;
+    };
+
+    func slab_create(item_size: uint64, capacity: uint64) -> struct SlabPool*;
+    func slab_alloc(pool: struct SlabPool*) -> void*;
+    func slab_free(pool: struct SlabPool*, ptr: void*) -> void;
+    func slab_reset(pool: struct SlabPool*) -> void;
+    func slab_destroy(pool: struct SlabPool*) -> void;
+    func slab_used(pool: struct SlabPool*) -> uint64;
+    func slab_capacity(pool: struct SlabPool*) -> uint64;
+
+    // Small String Optimization (SSO) (Inline buffer <= 23 bytes, 0 Malloc)
+    struct SString {
+        uint64 len;
+        char inline_buf[24];
+        char* heap_ptr;
+        int is_heap;
+    };
+
+    func sstring_init(s: struct SString*, str: char*) -> void;
+    func sstring_c_str(s: struct SString*) -> char*;
+    func sstring_len(s: struct SString*) -> uint64;
+    func sstring_is_heap(s: struct SString*) -> int;
+    func sstring_free(s: struct SString*) -> void;
+    func sstring_append(s: struct SString*, suffix: char*) -> void;
+
+    // Branch Prediction & Prefetch Intrinsics
+    func __builtin_expect(exp: int, c: int) -> int;
+    func __builtin_prefetch(addr: void*) -> void;
+    func likely(exp: int) -> int;
+    func unlikely(exp: int) -> int;
 }

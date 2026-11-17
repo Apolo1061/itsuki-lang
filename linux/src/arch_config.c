@@ -1,4 +1,5 @@
 #include "arch_config.h"
+#include "diagnostics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,27 +104,152 @@ static int parse_config_file(const char* filepath, ArchConfig* cfg) {
         } else if (strcmp(key, "gcc_flags") == 0) {
             strncpy(cfg->gcc_flags, val, sizeof(cfg->gcc_flags) - 1);
             cfg->gcc_flags[sizeof(cfg->gcc_flags) - 1] = '\0';
+        } else if (strcmp(key, "target_bits") == 0) {
+            cfg->target_bits = atoi(val);
+        } else if (strcmp(key, "clang_path") == 0) {
+            strncpy(cfg->clang_path, val, sizeof(cfg->clang_path) - 1);
+            cfg->clang_path[sizeof(cfg->clang_path) - 1] = '\0';
+        } else if (strcmp(key, "llvm_version") == 0) {
+            strncpy(cfg->llvm_version, val, sizeof(cfg->llvm_version) - 1);
+            cfg->llvm_version[sizeof(cfg->llvm_version) - 1] = '\0';
+        } else if (strcmp(key, "llvm_available") == 0) {
+            cfg->llvm_available = atoi(val);
         }
     }
 
     fclose(f);
+    if (cfg->target_bits != 32 && cfg->target_bits != 64) {
+        cfg->target_bits = (cfg->os_bits == 64) ? 64 : 32;
+    }
     cfg->is_loaded_from_file = 1;
     strncpy(cfg->config_file_path, filepath, sizeof(cfg->config_file_path) - 1);
     cfg->config_file_path[sizeof(cfg->config_file_path) - 1] = '\0';
     return 1;
 }
 
+static int check_gcc_multilib(const char* gcc_path, int gcc_bits) {
+    if (gcc_bits == 32) return 1;
+    char cmd[512];
+#ifdef _WIN32
+    snprintf(cmd, sizeof(cmd), "%s -print-multi-lib 2>nul", (gcc_path && gcc_path[0]) ? gcc_path : "gcc");
+#else
+    snprintf(cmd, sizeof(cmd), "%s -print-multi-lib 2>/dev/null", (gcc_path && gcc_path[0]) ? gcc_path : "gcc");
+#endif
+    FILE* ml = popen(cmd, "r");
+    if (!ml) return 0;
+    char line[256];
+    int supported = 0;
+    while (fgets(line, sizeof(line), ml)) {
+        if (strstr(line, "32") != NULL || strstr(line, "m32") != NULL) {
+            supported = 1;
+            break;
+        }
+    }
+    pclose(ml);
+    return supported;
+}
+
+int arch_find_standalone_32bit_gcc(char* out_path, size_t max_len) {
+#ifdef _WIN32
+    const char* candidates[] = {"mingw32-gcc", "i686-w64-mingw32-gcc", "C:\\MinGW\\bin\\gcc.exe", NULL};
+    for (int i = 0; candidates[i]; i++) {
+        char cmd[256];
+        snprintf(cmd, sizeof(cmd), "%s --version >nul 2>&1", candidates[i]);
+        if (system(cmd) == 0) {
+            if (out_path && max_len > 0) {
+                strncpy(out_path, candidates[i], max_len - 1);
+                out_path[max_len - 1] = '\0';
+            }
+            return 1;
+        }
+    }
+#else
+    const char* candidates[] = {"i686-linux-gnu-gcc", "gcc-32", NULL};
+    for (int i = 0; candidates[i]; i++) {
+        char cmd[256];
+        snprintf(cmd, sizeof(cmd), "%s --version >/dev/null 2>&1", candidates[i]);
+        if (system(cmd) == 0) {
+            if (out_path && max_len > 0) {
+                strncpy(out_path, candidates[i], max_len - 1);
+                out_path[max_len - 1] = '\0';
+            }
+            return 1;
+        }
+    }
+#endif
+    return 0;
+}
+
+int arch_detect_llvm(char* out_clang_path, size_t max_len, char* out_version, size_t v_len) {
+    if (out_clang_path && max_len > 0) out_clang_path[0] = '\0';
+    if (out_version && v_len > 0) out_version[0] = '\0';
+
+    const char* candidates[] = {
+        "clang",
+#ifdef _WIN32
+        "C:\\Program Files\\LLVM\\bin\\clang.exe",
+        "C:\\LLVM\\bin\\clang.exe",
+        "clang.exe",
+#else
+        "/usr/bin/clang",
+        "/usr/local/bin/clang",
+#endif
+        NULL
+    };
+
+    for (int i = 0; candidates[i]; i++) {
+        char cmd[512];
+#ifdef _WIN32
+        snprintf(cmd, sizeof(cmd), "\"%s\" --version 2>nul", candidates[i]);
+#else
+        snprintf(cmd, sizeof(cmd), "\"%s\" --version 2>/dev/null", candidates[i]);
+#endif
+        FILE* p = popen(cmd, "r");
+        if (p) {
+            char line[256] = {0};
+            if (fgets(line, sizeof(line), p)) {
+                trim_whitespace(line);
+                if (strstr(line, "clang version") != NULL || strstr(line, "LLVM version") != NULL) {
+                    if (out_clang_path && max_len > 0) {
+                        strncpy(out_clang_path, candidates[i], max_len - 1);
+                        out_clang_path[max_len - 1] = '\0';
+                    }
+                    if (out_version && v_len > 0) {
+                        strncpy(out_version, line, v_len - 1);
+                        out_version[v_len - 1] = '\0';
+                    }
+                    pclose(p);
+                    return 1;
+                }
+            }
+            pclose(p);
+        }
+    }
+    return 0;
+}
+
+int arch_has_llvm(void) {
+    const ArchConfig* cfg = arch_get_current();
+    return cfg ? cfg->llvm_available : 0;
+}
+
+const char* arch_get_clang_path(void) {
+    const ArchConfig* cfg = arch_get_current();
+    if (cfg && cfg->llvm_available && cfg->clang_path[0]) {
+        return cfg->clang_path;
+    }
+    return "clang";
+}
+
 static void detect_system_arch(ArchConfig* cfg) {
     memset(cfg, 0, sizeof(ArchConfig));
-    strcpy(cfg->gcc_path, "gcc");
-    cfg->multilib_supported = 1;
 
 #ifdef _WIN32
     strcpy(cfg->os_name, "windows");
     SYSTEM_INFO si;
     memset(&si, 0, sizeof(si));
     typedef void (WINAPI *PGNSI)(LPSYSTEM_INFO);
-    PGNSI pGNSI = (PGNSI)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetNativeSystemInfo");
+    PGNSI pGNSI = (PGNSI)(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetNativeSystemInfo");
     if (pGNSI) {
         pGNSI(&si);
     } else {
@@ -140,33 +266,6 @@ static void detect_system_arch(ArchConfig* cfg) {
         cfg->os_bits = 32;
         strcpy(cfg->host_arch, "x86");
     }
-
-    // Consultar arquitectura de GCC instalado
-    FILE* gp = popen("gcc -dumpmachine 2>nul", "r");
-    if (gp) {
-        char buf[128] = {0};
-        if (fgets(buf, sizeof(buf), gp)) {
-            trim_whitespace(buf);
-            strncpy(cfg->gcc_arch, buf, sizeof(cfg->gcc_arch) - 1);
-            if (strstr(buf, "64") != NULL) {
-                cfg->gcc_bits = 64;
-            } else {
-                cfg->gcc_bits = 32;
-            }
-        }
-        pclose(gp);
-    } else {
-        strcpy(cfg->gcc_arch, "unknown");
-        cfg->gcc_bits = cfg->os_bits;
-    }
-
-    // En Windows: si GCC es de 64 bits (MinGW-w64 x86_64), requiere -m32 para ensamblador x86
-    if (cfg->gcc_bits == 64) {
-        strcpy(cfg->gcc_flags, "-m32");
-    } else {
-        strcpy(cfg->gcc_flags, "");
-    }
-
 #else
     strcpy(cfg->os_name, "linux");
     struct utsname u;
@@ -181,32 +280,12 @@ static void detect_system_arch(ArchConfig* cfg) {
         strcpy(cfg->host_arch, "unknown");
         cfg->os_bits = 64;
     }
-
-    FILE* gp = popen("gcc -dumpmachine 2>/dev/null", "r");
-    if (gp) {
-        char buf[128] = {0};
-        if (fgets(buf, sizeof(buf), gp)) {
-            trim_whitespace(buf);
-            strncpy(cfg->gcc_arch, buf, sizeof(cfg->gcc_arch) - 1);
-            if (strstr(buf, "64") != NULL) {
-                cfg->gcc_bits = 64;
-            } else {
-                cfg->gcc_bits = 32;
-            }
-        }
-        pclose(gp);
-    } else {
-        strcpy(cfg->gcc_arch, "unknown");
-        cfg->gcc_bits = cfg->os_bits;
-    }
-
-    // En Linux: sistemas de 64 bits requieren -m32 -no-pie; sistemas 32 bits puros usan -no-pie
-    if (cfg->os_bits == 64) {
-        strcpy(cfg->gcc_flags, "-m32 -no-pie");
-    } else {
-        strcpy(cfg->gcc_flags, "-no-pie");
-    }
 #endif
+    cfg->target_bits = (cfg->os_bits == 64) ? 64 : 32;
+
+    // Detectar si LLVM / Clang esta disponible
+    cfg->llvm_available = arch_detect_llvm(cfg->clang_path, sizeof(cfg->clang_path),
+                                           cfg->llvm_version, sizeof(cfg->llvm_version));
 }
 
 void arch_init(void) {
@@ -217,6 +296,8 @@ void arch_init(void) {
     get_default_config_path(std_path, sizeof(std_path));
     if (file_exists(std_path)) {
         if (parse_config_file(std_path, &active_config)) {
+            if (active_config.gcc_bits == 64) active_config.multilib_supported = check_gcc_multilib(active_config.gcc_path, active_config.gcc_bits);
+            if (!active_config.llvm_available) active_config.llvm_available = arch_detect_llvm(active_config.clang_path, sizeof(active_config.clang_path), active_config.llvm_version, sizeof(active_config.llvm_version));
             is_initialized = 1;
             return;
         }
@@ -226,6 +307,8 @@ void arch_init(void) {
     char local_path[512] = "arch.conf";
     if (file_exists(local_path)) {
         if (parse_config_file(local_path, &active_config)) {
+            if (active_config.gcc_bits == 64) active_config.multilib_supported = check_gcc_multilib(active_config.gcc_path, active_config.gcc_bits);
+            if (!active_config.llvm_available) active_config.llvm_available = arch_detect_llvm(active_config.clang_path, sizeof(active_config.clang_path), active_config.llvm_version, sizeof(active_config.llvm_version));
             is_initialized = 1;
             return;
         }
@@ -236,6 +319,7 @@ void arch_init(void) {
     const char* sys_path = "/usr/local/share/itsuki/arch.conf";
     if (file_exists(sys_path)) {
         if (parse_config_file(sys_path, &active_config)) {
+            if (!active_config.llvm_available) active_config.llvm_available = arch_detect_llvm(active_config.clang_path, sizeof(active_config.clang_path), active_config.llvm_version, sizeof(active_config.llvm_version));
             is_initialized = 1;
             return;
         }
@@ -263,7 +347,7 @@ void arch_set_target_bits(int bits) {
 
 int arch_get_target_bits(void) {
     if (!is_initialized) arch_init();
-    return active_config.target_bits > 0 ? active_config.target_bits : ((active_config.gcc_bits == 64) ? 64 : 32);
+    return active_config.target_bits > 0 ? active_config.target_bits : ((active_config.os_bits == 64) ? 64 : 32);
 }
 
 void arch_print_diagnostics(void) {
@@ -273,20 +357,21 @@ void arch_print_diagnostics(void) {
     printf("===========================================================\n");
     printf("  Sistema Operativo   : %s (%d bits)\n", cfg->os_name, cfg->os_bits);
     printf("  Arquitectura Host   : %s\n", cfg->host_arch);
-    printf("  Compilador C / GCC  : %s\n", cfg->gcc_path);
-    printf("  GCC Machine Target  : %s (%d bits)\n", cfg->gcc_arch, cfg->gcc_bits);
+    printf("  Backend Exclusivo   : LLVM / Clang (%s)%s\n", cfg->llvm_available ? cfg->clang_path : "No detectado",
+           cfg->llvm_available ? " [Activo]" : "");
+    if (cfg->llvm_available && cfg->llvm_version[0]) {
+        printf("  LLVM Version        : %s\n", cfg->llvm_version);
+    }
     printf("  Arquitectura Target : %s (%d bits)\n", cfg->target_bits == 64 ? "x86_64" : "x86", cfg->target_bits == 64 ? 64 : 32);
-    printf("  Flags de Enlace     : %s\n", cfg->gcc_flags[0] != '\0' ? cfg->gcc_flags : "(estandar)");
-    printf("  Soporte Multilib    : %s\n", cfg->multilib_supported ? "Si [OK]" : "No detectado / Incompleto");
     printf("  Origen Configuracion: %s\n", cfg->is_loaded_from_file ? cfg->config_file_path : "Autodetectado en tiempo real");
     printf("  Salida de Ejecutable: Binario nativo %s (%d bits)\n", cfg->target_bits == 64 ? "x86_64" : "x86", cfg->target_bits == 64 ? 64 : 32);
     printf("===========================================================\n");
     if (cfg->target_bits == 64) {
-        printf("  [INFO] Modo nativo x86_64 (64 bits) habilitado.\n");
-        printf("         Soporta int64, float, double y llamadas nativas de 64 bits.\n");
+        printf("  [INFO] Modo nativo x86_64 (64 bits) con LLVM Clang.\n");
+        printf("         Compilacion y enlace directo con LLVM.\n");
     } else if (cfg->os_bits == 64) {
-        printf("  [INFO] Modo de compatibilidad x86 (32 bits) habilitado.\n");
-        printf("         Ejecutables compatibles nativamente via WOW64 / multilib.\n");
+        printf("  [INFO] Modo nativo x86_32 (32 bits) con LLVM Clang.\n");
+        printf("         Compilacion cruzada multilib nativa via LLVM.\n");
     }
     printf("===========================================================\n\n");
 }
@@ -294,39 +379,27 @@ void arch_print_diagnostics(void) {
 void arch_print_linker_troubleshooting(void) {
     const ArchConfig* cfg = arch_get_current();
     printf("-----------------------------------------------------------\n");
-    printf(" [Itsuki Ayuda - Diagnostico de Enlace]\n");
+    printf(" %s %s Ayuda - Diagnostico de Enlace LLVM %s\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
     printf(" Arquitectura de tu maquina: %s (%d bits)\n", cfg->host_arch, cfg->os_bits);
-    printf(" Arquitectura de tu GCC    : %s (%d bits)\n", cfg->gcc_arch, cfg->gcc_bits);
-    printf(" Flags utilizados          : %s\n", cfg->gcc_flags[0] ? cfg->gcc_flags : "(ninguno)");
+    printf(" Estado de LLVM / Clang    : %s\n", cfg->llvm_available ? "Detectado" : "No encontrado en PATH");
     printf("-----------------------------------------------------------\n");
 
 #ifdef _WIN32
-    if (cfg->gcc_bits == 64) {
-        printf(" Causa probable en Windows:\n");
-        printf(" Tu compilador GCC es de 64 bits y no encontro librerias x86 (-m32).\n");
-        printf(" Solucion recomendada:\n");
-        printf("  1. Instala un toolchain MinGW con soporte multilib o w64devkit:\n");
-        printf("     https://github.com/skeeto/w64devkit/releases\n");
-        printf("  2. O instala MinGW-w64 i686 (32 bits) para maxima compatibilidad.\n");
-    } else {
-        printf(" Verifica que GCC y kernel32 esten accesibles en tu variable PATH.\n");
-    }
+    printf(" Solucion recomendada en Windows:\n");
+    printf("  Instala LLVM / Clang ejecutando en PowerShell:\n");
+    printf("     winget install LLVM.LLVM\n");
+    printf("  O descargalo desde: https://github.com/llvm/llvm-project/releases\n");
 #else
-    if (cfg->os_bits == 64) {
-        printf(" Causa probable en Linux:\n");
-        printf(" Tu sistema es de 64 bits y faltan las cabeceras/librerias de 32 bits (multilib).\n");
-        printf(" Instala el soporte de 32 bits ejecutando el comando correspondiente:\n\n");
-        printf("   Ubuntu / Debian / Linux Mint:\n");
-        printf("     sudo apt update && sudo apt install gcc-multilib libc6-dev-i386\n\n");
-        printf("   Fedora / RHEL / CentOS:\n");
-        printf("     sudo dnf install glibc-devel.i686 libgcc.i686\n\n");
-        printf("   Arch Linux / Manjaro:\n");
-        printf("     sudo pacman -S lib32-glibc lib32-gcc-libs\n\n");
-        printf("   openSUSE:\n");
-        printf("     sudo zypper install gcc-32bit glibc-devel-32bit\n");
-    } else {
-        printf(" Verifica que 'gcc' este instalado correctamente y soporte '-no-pie'.\n");
-    }
+    printf(" Solucion recomendada en Linux:\n");
+    printf("  Instala LLVM / Clang ejecutando el comando correspondiente:\n\n");
+    printf("   Ubuntu / Debian / Linux Mint:\n");
+    printf("     sudo apt update && sudo apt install clang lld\n\n");
+    printf("   Fedora / RHEL / CentOS:\n");
+    printf("     sudo dnf install clang lld\n\n");
+    printf("   Arch Linux / Manjaro:\n");
+    printf("     sudo pacman -S clang lld\n\n");
+    printf("   openSUSE:\n");
+    printf("     sudo zypper install clang lld\n");
 #endif
     printf("-----------------------------------------------------------\n");
 }
@@ -348,6 +421,9 @@ int arch_save_config(const char* filepath, const ArchConfig* cfg) {
     fprintf(f, "gcc_bits=%d\n", cfg->gcc_bits);
     fprintf(f, "multilib_supported=%d\n", cfg->multilib_supported);
     fprintf(f, "gcc_flags=%s\n", cfg->gcc_flags);
+    fprintf(f, "clang_path=%s\n", cfg->clang_path);
+    fprintf(f, "llvm_version=%s\n", cfg->llvm_version);
+    fprintf(f, "llvm_available=%d\n", cfg->llvm_available);
 
     fclose(f);
     return 1;

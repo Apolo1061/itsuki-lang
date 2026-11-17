@@ -1,5 +1,5 @@
-CC = gcc
-CFLAGS = -Wall -Wextra -Wpedantic -Os -s -fno-ident -fno-asynchronous-unwind-tables -Iheaders
+CC = clang
+CFLAGS = -Wall -Wextra -O2 -s -Wno-unused-command-line-argument -Iheaders
 SRCS = $(wildcard src/*.c)
 TARGET = itsuki
 

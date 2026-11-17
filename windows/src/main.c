@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 #include "arena.h"
@@ -9,9 +10,12 @@
 #include "generator.h"
 #include "preprocessor.h"
 #include "embedded_lib.h"
+#include "formatter.h"
 #include "package_manager.h"
 #include "arch_config.h"
 #include "diagnostics.h"
+#include "ir.h"
+#include "pgo.h"
 
 #ifdef _WIN32
 #include <io.h>
@@ -62,7 +66,7 @@ void print_ast(ASTNode* node, int level) {
                        node->namespace_prefix ? node->namespace_prefix : "",
                        node->namespace_prefix ? "::" : "",
                        node->name,
-                       node->base_class ? " : " : "",
+                       node->base_class ? " :-: " : "",
                        node->base_class ? node->base_class : "");
                 if (node->fields) {
                     print_indent(level + 1);
@@ -95,7 +99,7 @@ void print_ast(ASTNode* node, int level) {
                 break;
 
             case AST_ENUM_ITEM:
-                printf("[EnumItem] %s = %d\n", node->name, node->int_value);
+                printf("[EnumItem] %s = %lld\n", node->name, (long long)node->int_value);
                 break;
                 
             case AST_STRUCT_FIELD:
@@ -250,7 +254,7 @@ void print_ast(ASTNode* node, int level) {
                 break;
 
             case AST_CASE:
-                printf("[Case] %d:\n", node->int_value);
+                printf("[Case] %lld:\n", (long long)node->int_value);
                 print_ast(node->body, level + 1);
                 break;
 
@@ -326,7 +330,7 @@ void print_ast(ASTNode* node, int level) {
                 break;
                 
             case AST_NUMBER:
-                printf("[Number] %d\n", node->int_value);
+                printf("[Number] %lld\n", (long long)node->int_value);
                 break;
 
             case AST_BOOLEAN:
@@ -395,6 +399,28 @@ static char* load_and_preprocess_file(const char* filepath) {
     if (!raw) return NULL;
     char* sc = preprocess_source(raw, filepath);
     free(raw);
+    return sc;
+}
+
+static char* preprocessed_sources[64] = {0};
+
+static void cleanup_preprocessed_sources(void) {
+    for (int i = 0; i < 64; i++) {
+        if (preprocessed_sources[i]) {
+            free(preprocessed_sources[i]);
+            preprocessed_sources[i] = NULL;
+        }
+    }
+}
+
+static char* get_preprocessed_source(int idx, const char* filepath) {
+    if (idx >= 0 && idx < 64 && preprocessed_sources[idx] != NULL) {
+        return preprocessed_sources[idx];
+    }
+    char* sc = load_and_preprocess_file(filepath);
+    if (idx >= 0 && idx < 64) {
+        preprocessed_sources[idx] = sc;
+    }
     return sc;
 }
 
@@ -495,15 +521,15 @@ static void discover_test_files(char out_files[64][512], int* out_count) {
 }
 
 #ifdef _WIN32
-#define ITSUKI_VERSION "5.5.0 (Native x86_64/x86 Win32)"
+#define ITSUKI_VERSION "6.0.0 (Native x86_64/x86 Win32)"
 #else
-#define ITSUKI_VERSION "5.5.0 (Native Linux x86_64/x86)"
+#define ITSUKI_VERSION "6.0.0 (Native Linux x86_64/x86)"
 #endif
 
 static void print_banner(void) {
     const ArchConfig* arch = arch_get_current();
-    printf("  Itsuki Programming Language - Compiler v%s [%s %d-bit -> Target %s]\n",
-           ITSUKI_VERSION, arch->host_arch, arch->os_bits,
+    printf("  %s Programming Language - Compiler v%s [%s %d-bit -> LLVM %s]\n",
+           itsuki_name(), ITSUKI_VERSION, arch->host_arch, arch->os_bits,
            generator_get_target_bits() == 64 ? "x86_64" : "x86_32");
 }
 
@@ -511,20 +537,22 @@ static void print_help(const char* prog_name) {
     print_banner();
     printf("\nUso: %s [comando] <archivo.suki|huki...> [opciones]\n\n", prog_name);
     printf("Comandos de Compilacion:\n");
-    printf("  run   <archivos...>         Compila, enlaza con runtime nativo y ejecuta directamente\n");
+    printf("  run   <archivos...>         Compila, enlaza con runtime nativo (LLVM) y ejecuta directamente\n");
     printf("  test  [archivos...]         Ejecuta el runner de pruebas integrado (busca funciones test_*)\n");
-    printf("  build <archivos...> [-o exe] Compila multiples archivos .suki/.huki y genera un ejecutable nativo\n");
+    printf("  build <archivos...> [-o exe] Compila multiples archivos .suki/.huki y genera un ejecutable nativo (LLVM)\n");
     printf("  asm   <archivos...> [-o asm] Genera el codigo fuente ensamblador x86/x86_64\n");
-    printf("  ast   <archivos...>         Muestra el Arbol de Sintaxis Abstracta (AST)\n");
     printf("  cpp   <archivos...>         Ejecuta el preprocesador de C y muestra el codigo resultante\n\n");
     printf("Comandos de Gestor de Paquetes (Librerias Git/GitHub):\n");
     printf("  install   <url-git|usuario/repo>  Instala una libreria desde GitHub en el sistema (~/.itsuki/packages)\n");
     printf("  uninstall <nombre-libreria>       Desinstala una libreria instalada en el sistema\n");
     printf("  list                              Lista todas las librerias instaladas en el sistema\n\n");
     printf("Comandos de Diagnostico y Arquitectura:\n");
-    printf("  doctor, info                Analiza y muestra la arquitectura de la PC, GCC y compatibilidad\n\n");
+    printf("  clean                       Limpia archivos temporales y artefactos intermedios\n");
+    printf("  doctor, info                Analiza y muestra la arquitectura de la PC, LLVM y compatibilidad\n");
+    printf("  fmt   [archivos...] [--check] Formatea automaticamente el codigo (.suki / .huki)\n\n");
     printf("Opciones:\n");
     printf("  -E                          Ejecuta solo el preprocesador (equivalente al comando 'cpp')\n");
+    printf("  -S                          Genera el codigo en ensamblador (.s) sin enlazar\n");
     printf("  -D<macro>[=valor]           Define una macro para el preprocesador\n");
     printf("  -m64                        Activa generacion de codigo nativo de 64 bits (x86_64 ABI)\n");
     printf("  -m32                        Activa generacion de codigo de 32 bits (x86 cdecl)\n");
@@ -533,17 +561,154 @@ static void print_help(const char* prog_name) {
     printf("  -I<dir>                     Agrega directorio de busqueda de cabeceras\n");
     printf("  -O0, -O1, -O2, -O3, -Os     Nivel de optimizacion\n");
     printf("  -o <salida>                 Nombre del archivo de salida\n");
-    printf("  --arch                      Muestra el diagnostico de arquitectura de la maquina y GCC\n");
+    printf("  --backend=llvm, --llvm      Backend nativo LLVM / Clang (motor exclusivo)\n");
+    printf("  --emit-llvm                 Genera codigo intermedio LLVM IR (.ll)\n");
+    printf("  --emit-ir                   Genera codigo intermedio lineal SSA-like (.ir)\n");
+    printf("  --profile-generate[=prof]   Instrumenta el binario para recopilar perfil de ejecucion (PGO)\n");
+    printf("  --profile-use[=prof]        Optimiza guiado por perfil real de ejecucion (PGO)\n");
+    printf("  -g, --debug                 Genera metadatos de depuracion DWARF nativa (GDB/LLDB)\n");
+    printf("  --arch                      Muestra el diagnostico de arquitectura de la maquina y LLVM\n");
     printf("  -v, --version               Muestra la version del compilador\n");
     printf("  -h, --help                  Muestra esta ayuda\n\n");
 }
 
-static void get_runtime_path(char* out_path, size_t max_len) {
+static int emit_llvm_ir(const char* asm_path, const char* out_ll_path, const char* source_filename, int target_bits) {
+    FILE* in = fopen(asm_path, "r");
+    if (!in) return 0;
+    FILE* out = fopen(out_ll_path, "w");
+    if (!out) {
+        fclose(in);
+        return 0;
+    }
+
+    fprintf(out, "; ModuleID = \"%s\"\n", source_filename ? source_filename : "itsuki_module");
+    fprintf(out, "source_filename = \"%s\"\n", source_filename ? source_filename : "itsuki_module");
 #ifdef _WIN32
-    const char* rt_name = (generator_get_target_bits() == 64) ? "runtime64.c" : "runtime.s";
+    if (target_bits == 64) {
+        fprintf(out, "target datalayout = \"e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128\"\n");
+        fprintf(out, "target triple = \"x86_64-w64-windows-gnu\"\n\n");
+    } else {
+        fprintf(out, "target datalayout = \"e-m:x-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:32-n8:16:32-a:0:32-S32\"\n");
+        fprintf(out, "target triple = \"i686-w64-windows-gnu\"\n\n");
+    }
 #else
-    const char* rt_name = "runtime64.c";
+    if (target_bits == 64) {
+        fprintf(out, "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128\"\n");
+        fprintf(out, "target triple = \"x86_64-pc-linux-gnu\"\n\n");
+    } else {
+        fprintf(out, "target datalayout = \"e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:32-n8:16:32-a:0:32-S32\"\n");
+        fprintf(out, "target triple = \"i686-pc-linux-gnu\"\n\n");
+    }
 #endif
+
+    char line[4096];
+    while (fgets(line, sizeof(line), in)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == '\n')) {
+            line[--len] = '\0';
+        }
+        char escaped[8192];
+        size_t epos = 0;
+        for (size_t k = 0; k < len && epos < sizeof(escaped) - 8; k++) {
+            if (line[k] == '\\') {
+                escaped[epos++] = '\\';
+                escaped[epos++] = '5';
+                escaped[epos++] = 'C';
+            } else if (line[k] == '"') {
+                escaped[epos++] = '\\';
+                escaped[epos++] = '2';
+                escaped[epos++] = '2';
+            } else {
+                escaped[epos++] = line[k];
+            }
+        }
+        escaped[epos] = '\0';
+        fprintf(out, "module asm \"%s\"\n", escaped);
+    }
+
+    fclose(in);
+    fclose(out);
+    return 1;
+}
+
+static void resolve_cached_runtime_obj(char* runtime_path, size_t max_len, const char* compiler_bin, int target_bits, int use_llvm) {
+    if (!runtime_path || runtime_path[0] == '\0') return;
+
+    const char* dot = strrchr(runtime_path, '.');
+    if (!dot || (strcmp(dot, ".c") != 0 && strcmp(dot, ".s") != 0)) {
+        return;
+    }
+
+    char obj_path[512];
+    snprintf(obj_path, sizeof(obj_path), "%s", runtime_path);
+    char* obj_dot = strrchr(obj_path, '.');
+    if (obj_dot) {
+        if (target_bits == 32) {
+            strcpy(obj_dot, "32_llvm.o");
+        } else {
+            strcpy(obj_dot, "64_llvm.o");
+        }
+    } else {
+        strncat(obj_path, target_bits == 32 ? "32_llvm.o" : "64_llvm.o", sizeof(obj_path) - strlen(obj_path) - 1);
+    }
+
+    struct stat st_src, st_obj;
+    int src_stat = stat(runtime_path, &st_src);
+    int obj_stat = stat(obj_path, &st_obj);
+
+    int need_compile = 0;
+    if (obj_stat != 0) {
+        need_compile = 1;
+    } else if (src_stat == 0 && st_src.st_mtime > st_obj.st_mtime) {
+        need_compile = 1;
+    }
+
+    if (need_compile) {
+        char cmd[1024];
+        char comp_str[520];
+        if (strchr(compiler_bin, ' ') != NULL && compiler_bin[0] != '"') {
+            snprintf(comp_str, sizeof(comp_str), "\"%s\"", compiler_bin);
+        } else {
+            snprintf(comp_str, sizeof(comp_str), "%s", compiler_bin);
+        }
+
+#ifdef _WIN32
+        const char* sysroot_flag = "";
+        if (target_bits == 64) {
+            if (access("C:/mingw64", 0) == 0) sysroot_flag = " --sysroot=C:/mingw64";
+            else if (access("C:/msys64/mingw64", 0) == 0) sysroot_flag = " --sysroot=C:/msys64/mingw64";
+            snprintf(cmd, sizeof(cmd), "%s --target=x86_64-w64-windows-gnu%s -m64 -O2 -ffunction-sections -fdata-sections -c \"%s\" -o \"%s\" 2>nul",
+                     comp_str, sysroot_flag, runtime_path, obj_path);
+        } else {
+            if (access("C:/MinGW", 0) == 0) sysroot_flag = " --sysroot=C:/MinGW";
+            else if (access("C:/mingw32", 0) == 0) sysroot_flag = " --sysroot=C:/mingw32";
+            else if (access("C:/msys64/mingw32", 0) == 0) sysroot_flag = " --sysroot=C:/msys64/mingw32";
+            snprintf(cmd, sizeof(cmd), "%s --target=i686-w64-windows-gnu%s -m32 -msse2 -O2 -ffunction-sections -fdata-sections -c \"%s\" -o \"%s\" 2>nul",
+                     comp_str, sysroot_flag, runtime_path, obj_path);
+        }
+#else
+        if (target_bits == 64) {
+            snprintf(cmd, sizeof(cmd), "%s -m64 -O2 -ffunction-sections -fdata-sections -c \"%s\" -o \"%s\" 2>/dev/null",
+                     comp_str, runtime_path, obj_path);
+        } else {
+            snprintf(cmd, sizeof(cmd), "%s -m32 -msse2 -O2 -ffunction-sections -fdata-sections -c \"%s\" -o \"%s\" 2>/dev/null",
+                     comp_str, runtime_path, obj_path);
+        }
+#endif
+        int ret = system(cmd);
+        if (ret == 0 && stat(obj_path, &st_obj) == 0) {
+            strncpy(runtime_path, obj_path, max_len - 1);
+            runtime_path[max_len - 1] = '\0';
+        }
+    } else {
+        strncpy(runtime_path, obj_path, max_len - 1);
+        runtime_path[max_len - 1] = '\0';
+    }
+}
+
+static void get_runtime_path(char* out_path, size_t max_len, int use_llvm) {
+    (void)use_llvm;
+    const char* rt_name = "runtime64.c";
     char direct[64];
     snprintf(direct, sizeof(direct), "lib/%s", rt_name);
     FILE* f = fopen(direct, "rb");
@@ -699,6 +864,7 @@ static int resolve_source_file(const char* raw, char* resolved, size_t max_len) 
 int main(int argc, char* argv[]) {
     compiler_arena_init();
     atexit(compiler_arena_free);
+    atexit(cleanup_preprocessed_sources);
     diag_init();
     arch_init();
 
@@ -709,9 +875,10 @@ int main(int argc, char* argv[]) {
         }
         if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
             const ArchConfig* arch = arch_get_current();
-            printf("Itsuki Compiler v%s [Host: %s %d-bit, Linker: %s %s]\n",
-                   ITSUKI_VERSION, arch->host_arch, arch->os_bits, arch->gcc_path,
-                   arch->gcc_flags[0] ? arch->gcc_flags : "(standard)");
+            printf("%s Compiler v%s [Host: %s %d-bit, Backend: LLVM/Clang (%s)]\n",
+                   itsuki_name(),
+                   ITSUKI_VERSION, arch->host_arch, arch->os_bits,
+                   arch->llvm_available ? arch->clang_path : "no detectado");
             return 0;
         }
         if (strcmp(argv[i], "--arch") == 0) {
@@ -726,6 +893,24 @@ int main(int argc, char* argv[]) {
     }
 
     // Comandos de Diagnostico y Arquitectura
+    if (strcmp(argv[1], "fmt") == 0 || strcmp(argv[1], "format") == 0) {
+        return run_formatter(argc, argv);
+    }
+
+    if (strcmp(argv[1], "clean") == 0) {
+        printf("%s %s Clean %s Limpiando archivos temporales y artefactos de compilacion...\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
+#ifdef _WIN32
+        system("del /q /f *.tmp.s *.tmp.exe *.tmp.out *.tmp.c *.tmp.*.s 2>nul");
+        system("del /q /f *~ *.o 2>nul");
+        system("del /q /f .itsuki_cache\\* 2>nul & rmdir /q /s .itsuki_cache 2>nul");
+#else
+        system("rm -f *.tmp.s *.tmp.exe *.tmp.out *.tmp.c *.tmp.*.s *~ *.o 2>/dev/null");
+        system("rm -rf .itsuki_cache 2>/dev/null");
+#endif
+        printf("%s %s Clean %s Limpieza completada exitosamente.\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
+        return 0;
+    }
+
     if (strcmp(argv[1], "doctor") == 0 || strcmp(argv[1], "info") == 0) {
         arch_print_diagnostics();
         return 0;
@@ -762,13 +947,71 @@ int main(int argc, char* argv[]) {
     int linker_flag_count = 0;
     int opt_level = 2;
     char opt_flag[32] = "-O2";
+    int use_llvm_backend = 1;
+    int emit_llvm = 0;
+    int emit_ir = 0;
+    int emit_debug_info = 0;
+    int use_inc_cache = 0;
+    int use_lto = 0;
+    int use_pgo_gen = 0;
+    int use_pgo_use = 0;
+    int use_fast_math = 0;
+
+    arch_init();
+    pgo_init();
+    int default_target_bits = arch_get_target_bits();
+    arch_set_target_bits(default_target_bits);
+    generator_set_target_bits(default_target_bits);
 
     for (int i = file_arg_idx; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             custom_output = argv[i + 1];
             i++;
+        } else if (strcmp(argv[i], "--backend=llvm") == 0 || strcmp(argv[i], "--llvm") == 0) {
+            use_llvm_backend = 1;
+        } else if (strcmp(argv[i], "--backend=gcc") == 0 || strcmp(argv[i], "--gcc") == 0) {
+            printf("%s %s Error %s El backend legacy GCC ha sido eliminado en Itsuki v6.0. El unico motor de compilacion soportado es LLVM / Clang.\n",
+                   diag_bracket_l(), itsuki_name(), diag_bracket_r());
+            return 1;
+        } else if (strcmp(argv[i], "--emit-llvm") == 0) {
+            emit_llvm = 1;
+        } else if (strcmp(argv[i], "--emit-ir") == 0) {
+            emit_ir = 1;
+        } else if (strcmp(argv[i], "-g") == 0 || strcmp(argv[i], "--debug") == 0) {
+            emit_debug_info = 1;
+            generator_set_debug_info(1);
+        } else if (strcmp(argv[i], "--cache") == 0) {
+            use_inc_cache = 1;
+        } else if (strcmp(argv[i], "--no-cache") == 0) {
+            use_inc_cache = 0;
+        } else if (strcmp(argv[i], "--lto") == 0 || strcmp(argv[i], "-flto") == 0) {
+            use_lto = 1;
+        } else if (strcmp(argv[i], "--profile-generate") == 0 ||
+                   strncmp(argv[i], "--profile-generate=", 19) == 0 ||
+                   strcmp(argv[i], "--pgo-gen") == 0 ||
+                   strncmp(argv[i], "--pgo-gen=", 10) == 0 ||
+                   strcmp(argv[i], "-fprofile-generate") == 0 ||
+                   strncmp(argv[i], "-fprofile-generate=", 19) == 0) {
+            use_pgo_gen = 1;
+            const char* eq = strchr(argv[i], '=');
+            const char* path = eq ? (eq + 1) : "itsuki.prof";
+            pgo_set_generate(1, path);
+        } else if (strcmp(argv[i], "--profile-use") == 0 ||
+                   strncmp(argv[i], "--profile-use=", 14) == 0 ||
+                   strcmp(argv[i], "--pgo-use") == 0 ||
+                   strncmp(argv[i], "--pgo-use=", 10) == 0 ||
+                   strcmp(argv[i], "-fprofile-use") == 0 ||
+                   strncmp(argv[i], "-fprofile-use=", 14) == 0) {
+            use_pgo_use = 1;
+            const char* eq = strchr(argv[i], '=');
+            const char* path = eq ? (eq + 1) : "itsuki.prof";
+            pgo_set_use(1, path);
+        } else if (strcmp(argv[i], "--fast-math") == 0 || strcmp(argv[i], "-ffast-math") == 0) {
+            use_fast_math = 1;
         } else if (strcmp(argv[i], "-E") == 0) {
             command = "cpp";
+        } else if (strcmp(argv[i], "-S") == 0) {
+            command = "asm";
         } else if (strncmp(argv[i], "-O", 2) == 0) {
             strncpy(opt_flag, argv[i], 31);
             opt_flag[31] = '\0';
@@ -805,7 +1048,6 @@ int main(int argc, char* argv[]) {
         } else if (strcmp(argv[i], "-m64") == 0) {
             arch_set_target_bits(64);
             generator_set_target_bits(64);
-            printf("[Itsuki] Modo de generacion de codigo nativo x86_64 activado (-m64).\n");
         } else if (strncmp(argv[i], "-l", 2) == 0 || strncmp(argv[i], "-L", 2) == 0 || strncmp(argv[i], "-I", 2) == 0) {
             if (linker_flag_count < 64) {
                 strncpy(linker_flags[linker_flag_count], argv[i], 255);
@@ -847,10 +1089,33 @@ int main(int argc, char* argv[]) {
                     }
                 }
             } else {
-                printf("[Itsuki Error] No se pudo encontrar el archivo '%s'\n", argv[i]);
+                printf("%s %s Error %s No se pudo encontrar el archivo '%s'\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), argv[i]);
                 return 1;
             }
         }
+    }
+
+    if (use_pgo_use) {
+        int loaded = pgo_load_profile(pgo_get_profile_path());
+        if (loaded > 0) {
+            printf("%s %s PGO %s Perfil de ejecucion '%s' cargado: %d funciones analizadas (%d hot, %d cold)\n",
+                   diag_bracket_l(), itsuki_name(), diag_bracket_r(),
+                   pgo_get_profile_path(), loaded, pgo_get_hot_func_count(), pgo_get_cold_func_count());
+        } else {
+            printf("%s %s PGO %s Advertencia: No se pudo abrir o procesar el archivo de perfil '%s'\n",
+                   diag_bracket_l(), itsuki_name(), diag_bracket_r(), pgo_get_profile_path());
+        }
+    }
+
+    const ArchConfig* arch = arch_get_current();
+    if (!arch->llvm_available) {
+        printf("%s %s Error %s LLVM / Clang no esta disponible en el sistema. Itsuki requiere LLVM / Clang como unico motor de compilacion.\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
+#ifdef _WIN32
+        printf("               Por favor instala LLVM ejecutando en PowerShell: winget install LLVM.LLVM\n");
+#else
+        printf("               Por favor instala LLVM/Clang (ej: sudo apt install clang lld)\n");
+#endif
+        return 1;
     }
 
     if (strcmp(command, "test") == 0 && source_file_count == 0) {
@@ -859,7 +1124,7 @@ int main(int argc, char* argv[]) {
 
     if (source_file_count == 0) {
         if (strcmp(command, "test") == 0) {
-            printf("[Itsuki Test Error] No se encontraron archivos de prueba (*_test.suki, test_*.suki, test.suki).\n");
+            printf("%s %s Test Error %s No se encontraron archivos de prueba (*_test.suki, test_*.suki, test.suki).\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
         } else {
             printf("itsuki: fatal error: no input files\ncompilation terminated.\n");
         }
@@ -871,14 +1136,17 @@ int main(int argc, char* argv[]) {
     int scanned_idx = 0;
     while (scanned_idx < source_file_count) {
         clear_discovered_sources();
-        char* sc = load_and_preprocess_file(source_files[scanned_idx]);
+        char* sc = get_preprocessed_source(scanned_idx, source_files[scanned_idx]);
         if (sc != NULL) {
-            parser_reset();
-            Lexer* l = init_lexer(sc);
-            Parser* p = init_parser(l);
-            parser_set_context(p, source_files[scanned_idx], sc);
-            ASTNode* a = parser_parse(p);
-            (void)a;
+            // Solo parsear si el codigo fuente podria contener la palabra clave 'import'
+            if (strstr(sc, "import") != NULL) {
+                parser_reset();
+                Lexer* l = init_lexer(sc);
+                Parser* p = init_parser(l);
+                parser_set_context(p, source_files[scanned_idx], sc);
+                ASTNode* a = parser_parse(p);
+                (void)a;
+            }
             
             int disc_count = get_discovered_source_count();
             for (int d = 0; d < disc_count; d++) {
@@ -915,7 +1183,6 @@ int main(int argc, char* argv[]) {
                     }
                 }
             }
-            free(sc);
         }
         scanned_idx++;
     }
@@ -923,9 +1190,9 @@ int main(int argc, char* argv[]) {
 
     if (strcmp(command, "cpp") == 0 || strcmp(command, "-E") == 0) {
         for (int i = 0; i < source_file_count; i++) {
-            char* sc = load_and_preprocess_file(source_files[i]);
+            char* sc = get_preprocessed_source(i, source_files[i]);
             if (!sc) {
-                printf("[Itsuki Error] No se pudo leer '%s'\n", source_files[i]);
+                printf("%s %s Error %s No se pudo leer '%s'\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), source_files[i]);
                 return 1;
             }
             if (custom_output && source_file_count == 1) {
@@ -937,73 +1204,129 @@ int main(int argc, char* argv[]) {
             } else {
                 fputs(sc, stdout);
             }
-            free(sc);
         }
         return 0;
     }
 
     if (strcmp(command, "ast") == 0) {
         for (int i = 0; i < source_file_count; i++) {
-            char* sc = load_and_preprocess_file(source_files[i]);
+            char* sc = get_preprocessed_source(i, source_files[i]);
             parser_reset();
             Lexer* l = init_lexer(sc);
             Parser* p = init_parser(l);
             parser_set_context(p, source_files[i], sc);
             ASTNode* a = parser_parse(p);
             if (!a || parser_get_error_count(p) > 0) {
-                free(sc);
                 return 1;
             }
             if (!semantics_check(a, source_files[i], sc)) {
-                free(sc);
                 return 1;
             }
             if (opt_level >= 1) {
                 a = optimize_ast(a);
             }
+            if (emit_ir) {
+                IRModule* ir_mod = ir_build_from_ast(a, generator_get_target_bits());
+                if (ir_mod) {
+                    if (opt_level > 0) ir_optimize(ir_mod);
+                    char ir_path[512];
+                    char fbase[256];
+                    get_base_name(source_files[i], fbase, sizeof(fbase));
+                    snprintf(ir_path, sizeof(ir_path), "%s.ir", fbase);
+                    FILE* f_ir = fopen(ir_path, "w");
+                    if (f_ir) {
+                        ir_dump(ir_mod, f_ir);
+                        fclose(f_ir);
+                        printf("%s %s %s Codigo intermedio IR generado: %s\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), ir_path);
+                    }
+                    ir_module_free(ir_mod);
+                }
+            }
             printf("--- AST (%s) ---\n", source_files[i]);
             print_ast(a, 0);
-            free(sc);
         }
         return 0;
     }
 
-    if (strcmp(command, "asm") == 0) {
+    if (strcmp(command, "asm") == 0 || emit_llvm) {
         for (int i = 0; i < source_file_count; i++) {
             char base[256];
             get_base_name(source_files[i], base, sizeof(base));
-            char out_asm[512];
-            if (custom_output && source_file_count == 1) {
-                snprintf(out_asm, sizeof(out_asm), "%s", custom_output);
+            char out_target[512];
+            char tmp_asm[512];
+            if (emit_llvm) {
+                if (custom_output && source_file_count == 1) {
+                    snprintf(out_target, sizeof(out_target), "%s", custom_output);
+                } else {
+                    snprintf(out_target, sizeof(out_target), "%s.ll", base);
+                }
+                snprintf(tmp_asm, sizeof(tmp_asm), "%s.tmp_emit.s", base);
             } else {
-                snprintf(out_asm, sizeof(out_asm), "%s.s", base);
+                if (custom_output && source_file_count == 1) {
+                    snprintf(out_target, sizeof(out_target), "%s", custom_output);
+                } else {
+                    snprintf(out_target, sizeof(out_target), "%s.s", base);
+                }
             }
-            char* sc = load_and_preprocess_file(source_files[i]);
+            char* sc = get_preprocessed_source(i, source_files[i]);
             parser_reset();
             Lexer* l = init_lexer(sc);
             Parser* p = init_parser(l);
             parser_set_context(p, source_files[i], sc);
             ASTNode* a = parser_parse(p);
             if (!a || parser_get_error_count(p) > 0) {
-                free(sc);
                 return 1;
             }
             if (!semantics_check(a, source_files[i], sc)) {
-                free(sc);
                 return 1;
             }
             if (opt_level >= 1) {
                 a = optimize_ast(a);
             }
+            if (emit_ir) {
+                IRModule* ir_mod = ir_build_from_ast(a, generator_get_target_bits());
+                if (ir_mod) {
+                    if (opt_level > 0) ir_optimize(ir_mod);
+                    char ir_path[512];
+                    snprintf(ir_path, sizeof(ir_path), "%s.ir", base);
+                    FILE* f_ir = fopen(ir_path, "w");
+                    if (f_ir) {
+                        ir_dump(ir_mod, f_ir);
+                        fclose(f_ir);
+                        printf("%s %s %s Codigo intermedio IR generado: %s\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), ir_path);
+                    }
+                    ir_module_free(ir_mod);
+                }
+            }
             generator_set_opt_level(opt_level);
             generator_set_context(source_files[i], sc);
-            generate_code(a, out_asm);
-            int opts = generator_get_peephole_optimizations_count();
-            if (opts > 0 && opt_level >= 1) {
-                printf("[itsuki optimizar] Se aplicaron optimizaciones a tu code\n");
+            if (emit_llvm) {
+                generate_code(a, tmp_asm);
+                int opts = generator_get_peephole_optimizations_count() +
+                           optimizer_get_folded_constants_count() +
+                           optimizer_get_dead_code_eliminations_count() +
+                           optimizer_get_unrolled_loops_count() +
+                           optimizer_get_escape_promotions_count() +
+                           optimizer_get_cse_eliminations_count();
+                if (opts > 0 && opt_level >= 1) {
+                    printf("%s %s optimizar %s Se aplicaron optimizaciones a tu code\n", diag_bracket_l(), itsuki_name_lower(), diag_bracket_r());
+                }
+                emit_llvm_ir(tmp_asm, out_target, source_files[i], generator_get_target_bits());
+                remove(tmp_asm);
+                printf("%s %s %s Codigo LLVM IR generado: %s\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), out_target);
+            } else {
+                generate_code(a, out_target);
+                int opts = generator_get_peephole_optimizations_count() +
+                           optimizer_get_folded_constants_count() +
+                           optimizer_get_dead_code_eliminations_count() +
+                           optimizer_get_unrolled_loops_count() +
+                           optimizer_get_escape_promotions_count() +
+                           optimizer_get_cse_eliminations_count();
+                if (opts > 0 && opt_level >= 1) {
+                    printf("%s %s optimizar %s Se aplicaron optimizaciones a tu code\n", diag_bracket_l(), itsuki_name_lower(), diag_bracket_r());
+                }
+                printf("%s %s %s Codigo ensamblador %s generado: %s\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), generator_get_target_bits() == 64 ? "x86_64" : "x86", out_target);
             }
-            printf("[Itsuki] Codigo ensamblador %s generado: %s\n", generator_get_target_bits() == 64 ? "x86_64" : "x86", out_asm);
-            free(sc);
         }
         return 0;
     }
@@ -1012,7 +1335,7 @@ int main(int argc, char* argv[]) {
     get_base_name(source_files[0], main_base, sizeof(main_base));
     
     char runtime_path[512];
-    get_runtime_path(runtime_path, sizeof(runtime_path));
+    get_runtime_path(runtime_path, sizeof(runtime_path), use_llvm_backend);
 
     char tmp_asm_files[64][512];
     int asm_count = 0;
@@ -1032,9 +1355,9 @@ int main(int argc, char* argv[]) {
         get_base_name(source_files[i], base, sizeof(base));
         snprintf(tmp_asm_files[asm_count], sizeof(tmp_asm_files[asm_count]), "%s.tmp.%d.s", base, i);
         
-        char* sc = load_and_preprocess_file(source_files[i]);
+        char* sc = get_preprocessed_source(i, source_files[i]);
         if (!sc) {
-            printf("[Itsuki Error] No se pudo leer '%s'\n", source_files[i]);
+            printf("%s %s Error %s No se pudo leer '%s'\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), source_files[i]);
             return 1;
         }
         parser_reset();
@@ -1043,7 +1366,6 @@ int main(int argc, char* argv[]) {
         parser_set_context(p, source_files[i], sc);
         ASTNode* a = parser_parse(p);
         if (!a || parser_get_error_count(p) > 0) {
-            free(sc);
             return 1;
         }
 
@@ -1053,8 +1375,7 @@ int main(int argc, char* argv[]) {
 
             if (i == source_file_count - 1) {
                 if (total_test_funcs == 0) {
-                    printf("[Itsuki Test] No se encontraron funciones de prueba (deben comenzar con 'test_' o 'test').\n");
-                    free(sc);
+                    printf("%s %s Test %s No se encontraron funciones de prueba (deben comenzar con 'test_' o 'test').\n", diag_bracket_l(), itsuki_name(), diag_bracket_r());
                     return 1;
                 }
 
@@ -1062,7 +1383,7 @@ int main(int argc, char* argv[]) {
                 int hpos = 0;
                 hpos += snprintf(harness + hpos, sizeof(harness) - hpos,
                     "#include <fundamental.huki>\n\n"
-                    "fn __itsuki_test_runner() -> int {\n"
+                    "func __itsuki_test_runner() -> int {\n"
                     "    println(\"\");\n"
                     "    println(\"====================================================\");\n"
                     "    println(\"           ITSUKI INTEGRATED TEST RUNNER            \");\n"
@@ -1108,7 +1429,7 @@ int main(int argc, char* argv[]) {
                     "    if (failed > 0) { return 1; }\n"
                     "    return 0;\n"
                     "}\n\n"
-                    "fn main() -> int {\n"
+                    "func main() -> int {\n"
                     "    return __itsuki_test_runner();\n"
                     "}\n");
 
@@ -1130,7 +1451,6 @@ int main(int argc, char* argv[]) {
 
         // Semantics Check Pass
         if (!semantics_check(a, source_files[i], sc)) {
-            free(sc);
             return 1;
         }
 
@@ -1138,19 +1458,41 @@ int main(int argc, char* argv[]) {
         if (opt_level >= 1) {
             a = optimize_ast(a);
         }
+        if (emit_ir) {
+            IRModule* ir_mod = ir_build_from_ast(a, generator_get_target_bits());
+            if (ir_mod) {
+                if (opt_level > 0) ir_optimize(ir_mod);
+                char ir_path[512];
+                char fbase[256];
+                get_base_name(source_files[i], fbase, sizeof(fbase));
+                snprintf(ir_path, sizeof(ir_path), "%s.ir", fbase);
+                FILE* f_ir = fopen(ir_path, "w");
+                if (f_ir) {
+                    ir_dump(ir_mod, f_ir);
+                    fclose(f_ir);
+                    printf("%s %s %s Codigo intermedio IR generado: %s\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), ir_path);
+                }
+                ir_module_free(ir_mod);
+            }
+        }
 
+        generator_set_opt_level(opt_level);
         generator_set_context(source_files[i], sc);
         generate_code(a, tmp_asm_files[asm_count]);
-        int opts = generator_get_peephole_optimizations_count();
+        int opts = generator_get_peephole_optimizations_count() +
+                   optimizer_get_folded_constants_count() +
+                   optimizer_get_dead_code_eliminations_count() +
+                   optimizer_get_unrolled_loops_count() +
+                   optimizer_get_escape_promotions_count() +
+                   optimizer_get_cse_eliminations_count();
         if (opts > 0) {
             total_opts += opts;
         }
-        free(sc);
         asm_count++;
     }
 
     if (total_opts > 0 && opt_level >= 1) {
-        printf("[itsuki optimizar] Se aplicaron optimizaciones a tu code\n");
+        printf("%s %s optimizar %s Se aplicaron optimizaciones a tu code\n", diag_bracket_l(), itsuki_name_lower(), diag_bracket_r());
         fflush(stdout);
     }
 
@@ -1173,45 +1515,82 @@ int main(int argc, char* argv[]) {
 #endif
     }
 
-    char gcc_cmd[4096];
-    const ArchConfig* arch = arch_get_current();
-    const char* gpath = (arch->gcc_path[0] != '\0') ? arch->gcc_path : "gcc";
+    char build_cmd[4096];
+    arch = arch_get_current();
     int pos = 0;
-    if (generator_get_target_bits() == 64) {
-        pos = snprintf(gcc_cmd, sizeof(gcc_cmd), "%s -m64", gpath);
-    } else if (arch->gcc_flags[0] != '\0') {
-        pos = snprintf(gcc_cmd, sizeof(gcc_cmd), "%s %s", gpath, arch->gcc_flags);
+    int target_b = generator_get_target_bits();
+
+    const char* clang_bin = (arch->clang_path[0] != '\0') ? arch->clang_path : "clang";
+    char comp_str[520];
+    if (strchr(clang_bin, ' ') != NULL && clang_bin[0] != '"') {
+        snprintf(comp_str, sizeof(comp_str), "\"%s\"", clang_bin);
     } else {
-        pos = snprintf(gcc_cmd, sizeof(gcc_cmd), "%s", gpath);
+        snprintf(comp_str, sizeof(comp_str), "%s", clang_bin);
     }
+#ifdef _WIN32
+    const char* sysroot_flag = "";
+    if (target_b == 64) {
+        if (access("C:/mingw64", 0) == 0) sysroot_flag = " --sysroot=C:/mingw64";
+        else if (access("C:/msys64/mingw64", 0) == 0) sysroot_flag = " --sysroot=C:/msys64/mingw64";
+        pos = snprintf(build_cmd, sizeof(build_cmd), "%s --target=x86_64-w64-windows-gnu%s -m64 -mconsole", comp_str, sysroot_flag);
+    } else {
+        if (access("C:/MinGW", 0) == 0) sysroot_flag = " --sysroot=C:/MinGW";
+        else if (access("C:/mingw32", 0) == 0) sysroot_flag = " --sysroot=C:/mingw32";
+        else if (access("C:/msys64/mingw32", 0) == 0) sysroot_flag = " --sysroot=C:/msys64/mingw32";
+        pos = snprintf(build_cmd, sizeof(build_cmd), "%s --target=i686-w64-windows-gnu%s -m32 -mconsole", comp_str, sysroot_flag);
+    }
+#else
+    if (target_b == 64) {
+        pos = snprintf(build_cmd, sizeof(build_cmd), "%s -m64", comp_str);
+    } else {
+        pos = snprintf(build_cmd, sizeof(build_cmd), "%s -m32", comp_str);
+    }
+#endif
+    // Resolver runtime precompilado (.o) en cache con Clang
+    resolve_cached_runtime_obj(runtime_path, sizeof(runtime_path), clang_bin, target_b, 1);
 
     for (int i = 0; i < asm_count; i++) {
-        pos += snprintf(gcc_cmd + pos, sizeof(gcc_cmd) - pos, " \"%s\"", tmp_asm_files[i]);
+        pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " \"%s\"", tmp_asm_files[i]);
     }
     for (int i = 0; i < extra_c_file_count; i++) {
-        pos += snprintf(gcc_cmd + pos, sizeof(gcc_cmd) - pos, " \"%s\"", extra_c_files[i]);
+        pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " \"%s\"", extra_c_files[i]);
     }
     const char* inline_c_f = generator_get_inline_c_file();
     if (inline_c_f != NULL) {
         FILE* chk = fopen(inline_c_f, "r");
         if (chk) {
             fclose(chk);
-            pos += snprintf(gcc_cmd + pos, sizeof(gcc_cmd) - pos, " \"%s\"", inline_c_f);
+            pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " \"%s\"", inline_c_f);
         }
     }
+    pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " -Qunused-arguments -ffunction-sections -fdata-sections");
+    if (use_lto || opt_level >= 3) {
+        pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " -flto");
+    }
+    // Nota: El PGO de Itsuki es 100% nativo (instrumentacion en generador de ensamblador y runtime64.c),
+    // por lo que no depende de libclang_rt.profile.a de LLVM ni ensucia la invocacion de clang.
+    if (use_fast_math) {
+        pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " -ffast-math");
+    }
     if (opt_flag[0] != '\0') {
-        pos += snprintf(gcc_cmd + pos, sizeof(gcc_cmd) - pos, " %s", opt_flag);
+        pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " %s", opt_flag);
+    }
+    if (emit_debug_info) {
+        pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " -g");
     }
 #ifdef _WIN32
-    pos += snprintf(gcc_cmd + pos, sizeof(gcc_cmd) - pos, " \"%s\" -o \"%s\" -s -Wl,--gc-sections -lkernel32 -lws2_32 -lm", runtime_path, target_exe);
+    const char* img_base = (target_b == 32) ? " -Wl,--image-base=0x400000" : "";
+    pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " \"%s\" -o \"%s\" %s -Wl,--gc-sections%s -Wl,--nxcompat -lkernel32 -lm",
+                    runtime_path, target_exe, emit_debug_info ? "" : "-s", img_base);
 #else
-    pos += snprintf(gcc_cmd + pos, sizeof(gcc_cmd) - pos, " \"%s\" -o \"%s\" -s -Wl,--gc-sections -lm", runtime_path, target_exe);
+    pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " \"%s\" -o \"%s\" %s -Wl,--gc-sections -lm",
+                    runtime_path, target_exe, emit_debug_info ? "" : "-s");
 #endif
     for (int i = 0; i < linker_flag_count; i++) {
-        pos += snprintf(gcc_cmd + pos, sizeof(gcc_cmd) - pos, " %s", linker_flags[i]);
+        pos += snprintf(build_cmd + pos, sizeof(build_cmd) - pos, " %s", linker_flags[i]);
     }
 
-    int build_ret = system(gcc_cmd);
+    int build_ret = system(build_cmd);
 
     for (int i = 0; i < asm_count; i++) {
         remove(tmp_asm_files[i]);
@@ -1221,20 +1600,20 @@ int main(int argc, char* argv[]) {
     }
 
     if (build_ret != 0) {
-        printf("\n[Itsuki Error] Fallo al compilar y enlazar el ejecutable '%s'\n", target_exe);
+        printf("\n%s %s Error %s Fallo al compilar y enlazar el ejecutable '%s' con backend LLVM/Clang\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), target_exe);
         arch_print_linker_troubleshooting();
         return 1;
     }
 
     if (strcmp(command, "build") == 0) {
-        printf("[Itsuki] Compilado exitosamente -> %s\n", target_exe);
+        printf("%s %s %s %s LLVM %s -> %s\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), diag_bracket_l(), diag_bracket_r(), target_exe);
         return 0;
     }
 
     if (strcmp(command, "run") == 0 || strcmp(command, "test") == 0) {
         char run_cmd[1024];
 #ifdef _WIN32
-        snprintf(run_cmd, sizeof(run_cmd), ".\\\"%s\"", target_exe);
+        snprintf(run_cmd, sizeof(run_cmd), "\"%s\"", target_exe);
 #else
         snprintf(run_cmd, sizeof(run_cmd), "./\"%s\"", target_exe);
 #endif

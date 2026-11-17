@@ -1,6 +1,7 @@
 #include "semantics.h"
 #include "arena.h"
 #include "diagnostics.h"
+#include "parser.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,8 @@ typedef struct SemanticSymbol {
     int is_func;
     int is_struct;
     int is_param;
+    int is_array;
+    int array_size;
     int param_count;
     char** param_types;
     int line;
@@ -105,6 +108,8 @@ static int is_numeric_type(const char* t) {
             strcmp(t, "uint32") == 0 || strcmp(t, "uint64") == 0 ||
             strcmp(t, "int16") == 0 || strcmp(t, "uint16") == 0 ||
             strcmp(t, "int8") == 0 || strcmp(t, "uint8") == 0 ||
+            strcmp(t, "long") == 0 || strcmp(t, "short") == 0 || strcmp(t, "long long") == 0 ||
+            strcmp(t, "unsigned") == 0 || strncmp(t, "unsigned", 8) == 0 ||
             strcmp(t, "char") == 0 || strcmp(t, "bool") == 0 ||
             strcmp(t, "float") == 0 || strcmp(t, "double") == 0);
 }
@@ -118,6 +123,7 @@ static int types_are_compatible(const char* expected, const char* actual) {
     if (!expected || !actual) return 1;
     if (strcmp(expected, "auto") == 0 || strcmp(actual, "auto") == 0) return 1;
     if (strcmp(expected, actual) == 0) return 1;
+    if (expected[0] == '(' || actual[0] == '(' || strcmp(actual, "tuple") == 0) return 1;
 
     // Numéricos enteros son compatibles entre sí con conversión implícita
     if (is_numeric_type(expected) && is_numeric_type(actual)) return 1;
@@ -135,6 +141,15 @@ static int types_are_compatible(const char* expected, const char* actual) {
         return 1;
     }
 
+    return 0;
+}
+
+static int is_lvalue_expression(ASTNode* node) {
+    if (!node) return 0;
+    if (node->type == AST_IDENTIFIER || node->type == AST_SCOPED_IDENTIFIER) return 1;
+    if (node->type == AST_INDEX_EXPR) return 1;
+    if (node->type == AST_MEMBER_EXPR) return 1;
+    if (node->type == AST_UNARY_EXPR && node->op == '*') return 1;
     return 0;
 }
 
@@ -157,6 +172,16 @@ static const char* check_expression(ASTNode* expr, SemanticContext* ctx) {
         case AST_BOOLEAN:
             expr->type_name = "bool";
             return "bool";
+
+        case AST_TUPLE: {
+            ASTNode* arg = expr->args;
+            while (arg) {
+                check_expression(arg, ctx);
+                arg = arg->next;
+            }
+            expr->type_name = "tuple";
+            return "tuple";
+        }
 
         case AST_STRING:
             expr->type_name = "char*";
@@ -188,6 +213,20 @@ static const char* check_expression(ASTNode* expr, SemanticContext* ctx) {
             }
             expr->type_name = sym->type_name ? sym->type_name : "int";
             expr->is_const = sym->is_const;
+            if (sym->is_array) {
+                char base_name[128];
+                strncpy(base_name, expr->type_name, sizeof(base_name) - 1);
+                base_name[sizeof(base_name) - 1] = '\0';
+                char* br = strchr(base_name, '[');
+                if (br) *br = '\0';
+                if (strstr(base_name, "*") == NULL) {
+                    char* arr_ptr = c_alloc(strlen(base_name) + 2);
+                    sprintf(arr_ptr, "%s*", base_name);
+                    expr->type_name = arr_ptr;
+                } else {
+                    expr->type_name = c_strdup(base_name);
+                }
+            }
             if (is_float_type(expr->type_name)) {
                 expr->is_float = 1;
                 expr->is_double = (strcmp(expr->type_name, "double") == 0);
@@ -208,6 +247,11 @@ static const char* check_expression(ASTNode* expr, SemanticContext* ctx) {
         case AST_UNARY_EXPR: {
             const char* inner_type = check_expression(expr->left, ctx);
             if (expr->op == '&') {
+                if (expr->left && !is_lvalue_expression(expr->left)) {
+                    sem_error(ctx, expr->line, expr->column > 0 ? expr->column : 1, 1,
+                              "el operador '&' (direccion) requiere una variable o expresion direccionable (lvalue)",
+                              "no se puede obtener la direccion de un valor literal o expresion temporal");
+                }
                 char* ptr_type = c_alloc(strlen(inner_type) + 2);
                 sprintf(ptr_type, "%s*", inner_type);
                 expr->type_name = ptr_type;
@@ -215,10 +259,21 @@ static const char* check_expression(ASTNode* expr, SemanticContext* ctx) {
             } else if (expr->op == '*') {
                 if (strstr(inner_type, "*") != NULL) {
                     char* base_type = c_strdup(inner_type);
-                    base_type[strlen(base_type) - 1] = '\0';
+                    char* star = strrchr(base_type, '*');
+                    if (star) *star = '\0';
                     expr->type_name = base_type;
                     return base_type;
+                } else if (strcmp(inner_type, "auto") != 0 && strcmp(inner_type, "unknown") != 0) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "el operador unario '*' de desreferencia requiere un tipo puntero, pero se recibio '%s'", inner_type);
+                    sem_error(ctx, expr->line, expr->column > 0 ? expr->column : 1, 1,
+                              msg, "solo puedes desreferenciar expresiones o variables de tipo puntero (ej. int*, char*)");
+                    expr->type_name = (char*)inner_type;
+                    return inner_type;
                 }
+            } else if (expr->op == '!') {
+                expr->type_name = "bool";
+                return "bool";
             }
             expr->type_name = (char*)inner_type;
             return inner_type;
@@ -325,9 +380,36 @@ static const char* check_expression(ASTNode* expr, SemanticContext* ctx) {
         case AST_INDEX_EXPR: {
             const char* base_t = check_expression(expr->left, ctx);
             check_expression(expr->expr, ctx);
-            if (base_t && strstr(base_t, "*") != NULL) {
-                char* elem_t = c_strdup(base_t);
-                elem_t[strlen(elem_t) - 1] = '\0';
+            if (expr->left && expr->left->type == AST_IDENTIFIER) {
+                SemanticSymbol* sym = scope_lookup(ctx->current_scope, expr->left->name);
+                if (sym && sym->is_array && sym->array_size > 0 && expr->expr) {
+                    int idx = 0;
+                    int has_const_idx = 0;
+                    if (expr->expr->type == AST_NUMBER) {
+                        idx = expr->expr->int_value;
+                        has_const_idx = 1;
+                    } else if (eval_const_expr(expr->expr, &idx)) {
+                        has_const_idx = 1;
+                    }
+                    if (has_const_idx) {
+                        if (idx < 0 || idx >= sym->array_size) {
+                            char msg[256];
+                            snprintf(msg, sizeof(msg), "indice fuera de rango: acceso a '%s[%d]', pero el arreglo solo tiene %d elementos (indices validos: 0..%d)",
+                                     sym->name, idx, sym->array_size, sym->array_size - 1);
+                            sem_error(ctx, expr->line, expr->column, 1, msg, "ajusta el indice para que este dentro de los limites del arreglo");
+                        }
+                    }
+                }
+            }
+            if (base_t) {
+                char clean_t[128];
+                strncpy(clean_t, base_t, sizeof(clean_t) - 1);
+                clean_t[sizeof(clean_t) - 1] = '\0';
+                char* star = strchr(clean_t, '*');
+                if (star) *star = '\0';
+                char* br = strchr(clean_t, '[');
+                if (br) *br = '\0';
+                char* elem_t = c_strdup(clean_t[0] ? clean_t : "int");
                 expr->type_name = elem_t;
                 return elem_t;
             }
@@ -362,6 +444,44 @@ static void check_statement(ASTNode* stmt, SemanticContext* ctx) {
             break;
         }
 
+        case AST_TUPLE_VAR_DECL: {
+            if (stmt->init_value) {
+                check_expression(stmt->init_value, ctx);
+            }
+            ASTNode* item = stmt->params;
+            while (item) {
+                SemanticSymbol* sym = c_calloc(1, sizeof(SemanticSymbol));
+                sym->name = c_strdup(item->name);
+                sym->type_name = (item->type_name && strcmp(item->type_name, "auto") != 0) ? c_strdup(item->type_name) : "int";
+                sym->is_const = 0;
+                sym->line = item->line;
+                sym->col = item->column;
+                scope_add_symbol(ctx->current_scope, sym);
+                item = item->next;
+            }
+            break;
+        }
+
+        case AST_TUPLE_ASSIGNMENT: {
+            if (stmt->init_value) {
+                check_expression(stmt->init_value, ctx);
+            }
+            ASTNode* item = stmt->params;
+            while (item) {
+                if (item->type == AST_IDENTIFIER) {
+                    SemanticSymbol* sym = scope_lookup(ctx->current_scope, item->name);
+                    if (!sym) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg), "el identificador '%s' no ha sido declarado en este ambito", item->name);
+                        sem_error(ctx, item->line, item->column, (int)strlen(item->name), msg,
+                                  "asegurate de declarar la variable antes de asignarle un valor");
+                    }
+                }
+                item = item->next;
+            }
+            break;
+        }
+
         case AST_VAR_DECLARATION: {
             // Verificar si ya existe en el ámbito actual
             SemanticSymbol* existing = scope_lookup_current(ctx->current_scope, stmt->name);
@@ -389,8 +509,19 @@ static void check_statement(ASTNode* stmt, SemanticContext* ctx) {
 
             SemanticSymbol* sym = c_calloc(1, sizeof(SemanticSymbol));
             sym->name = c_strdup(stmt->name);
-            sym->type_name = declared_t ? c_strdup(declared_t) : "int";
+            char elem_name[128];
+            if (declared_t) {
+                strncpy(elem_name, declared_t, sizeof(elem_name) - 1);
+                elem_name[sizeof(elem_name) - 1] = '\0';
+                char* br = strchr(elem_name, '[');
+                if (br) *br = '\0';
+            } else {
+                strcpy(elem_name, "int");
+            }
+            sym->type_name = c_strdup(elem_name);
             sym->is_const = stmt->is_const;
+            sym->is_array = stmt->is_array;
+            sym->array_size = stmt->array_size;
             sym->line = stmt->line;
             sym->col = stmt->column;
             scope_add_symbol(ctx->current_scope, sym);
@@ -482,8 +613,17 @@ static void check_function_definition(ASTNode* fn, SemanticContext* ctx) {
     // Analizar el cuerpo de la función
     if (fn->body->statements) {
         ASTNode* s = fn->body->statements;
+        int has_returned = 0;
         while (s) {
+            if (has_returned) {
+                diag_warning(ctx->filename, ctx->source_code, s->line, s->column > 0 ? s->column : 1, 6,
+                          "codigo inalcanzable tras sentencia 'return'");
+                break;
+            }
             check_statement(s, ctx);
+            if (s->type == AST_RETURN_STATEMENT) {
+                has_returned = 1;
+            }
             s = s->next;
         }
     } else {
@@ -519,7 +659,7 @@ static void register_declarations_hoisted(ASTNode* node, SemanticContext* ctx) {
             }
 
             scope_add_symbol(ctx->global_scope, sym);
-        } else if ((node->type == AST_STRUCT || node->type == AST_CLASS) && node->name) {
+        } else if ((node->type == AST_STRUCT || node->type == AST_CLASS || node->type == AST_TRAIT) && node->name) {
             SemanticSymbol* sym = c_calloc(1, sizeof(SemanticSymbol));
             sym->name = c_strdup(node->name);
             sym->type_name = c_strdup(node->name);

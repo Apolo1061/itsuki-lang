@@ -3,7 +3,8 @@
 #include <string.h>
 #include <stdint.h>
 
-#define ARENA_DEFAULT_CHUNK_SIZE (2 * 1024 * 1024) // 2 MB por chunk
+#define ARENA_DEFAULT_CHUNK_SIZE (128 * 1024) // 128 KB por chunk inicial
+#define ARENA_MAX_CHUNK_SIZE (4 * 1024 * 1024) // 4 MB max por chunk
 #define ARENA_ALIGNMENT 8
 #define ARENA_ALIGN(size) (((size) + (ARENA_ALIGNMENT - 1)) & ~(ARENA_ALIGNMENT - 1))
 
@@ -34,6 +35,14 @@ void* arena_alloc(Arena* arena, size_t size) {
 
     if (!arena->head || (arena->head->capacity - arena->head->used) < size) {
         size_t next_capacity = arena->default_chunk_size;
+        if (arena->head != NULL) {
+            size_t double_cap = arena->head->capacity * 2;
+            if (double_cap <= ARENA_MAX_CHUNK_SIZE && double_cap > next_capacity) {
+                next_capacity = double_cap;
+            } else if (double_cap > ARENA_MAX_CHUNK_SIZE) {
+                next_capacity = ARENA_MAX_CHUNK_SIZE;
+            }
+        }
         if (size > next_capacity) next_capacity = size;
         ArenaChunk* new_chunk = arena_new_chunk(next_capacity);
         if (!new_chunk) return NULL;

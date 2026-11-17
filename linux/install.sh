@@ -61,32 +61,12 @@ case "$HOST_RAW" in
         ;;
 esac
 
-GCC_PATH="gcc"
-GCC_MACHINE="desconocido"
-GCC_BITS=$OS_BITS
-GCC_FLAGS=""
-MULTILIB_OK=0
+LLVM_FOUND=0
+LLVM_VER="desconocido"
 
-if command -v gcc >/dev/null 2>&1; then
-    GCC_MACHINE=$(gcc -dumpmachine 2>/dev/null || echo "desconocido")
-    if [[ "$GCC_MACHINE" =~ 64 ]]; then
-        GCC_BITS=64
-    else
-        GCC_BITS=32
-    fi
-
-    if [ "$OS_BITS" -eq 64 ]; then
-        GCC_FLAGS="-m32 -no-pie"
-        if echo "int main(void){return 0;}" | gcc -m32 -x c - -o /tmp/itsuki_probe >/dev/null 2>&1; then
-            MULTILIB_OK=1
-        else
-            MULTILIB_OK=0
-        fi
-        rm -f /tmp/itsuki_probe 2>/dev/null || true
-    else
-        MULTILIB_OK=1
-        GCC_FLAGS="-no-pie"
-    fi
+if command -v clang >/dev/null 2>&1; then
+    LLVM_FOUND=1
+    LLVM_VER=$(clang --version 2>/dev/null | head -n 1 || echo "desconocido")
 fi
 
 echo -e "${YELLOW} [========------------]  40%  Localizando archivos del compilador...${NC}"
@@ -134,16 +114,15 @@ if [ -n "$LIB_SRC" ]; then
 fi
 
 cat << EOF > "$CONFIG_DIR/arch.conf"
+# ===========================================================
 #      ITSUKI PROGRAMMING LANGUAGE - ARCH CONFIG
-
+#   Generado automaticamente durante la instalacion
+# ===========================================================
 os_name=linux
 os_bits=$OS_BITS
 host_arch=$HOST_ARCH_NAME
-gcc_path=$GCC_PATH
-gcc_arch=$GCC_MACHINE
-gcc_bits=$GCC_BITS
-multilib_supported=$MULTILIB_OK
-gcc_flags=$GCC_FLAGS
+llvm_available=$LLVM_FOUND
+clang_path=clang
 EOF
 
 # Desinstalador 100% en espacio de usuario
@@ -176,7 +155,7 @@ echo -e "  Instalacion: Espacio de usuario (Sin sudo / root)"
 echo -e "  Ejecutable : $BIN_DIR/itsuki"
 echo -e "  Runtime    : $LIB_DIR"
 echo -e "  Config     : $CONFIG_DIR/arch.conf"
-echo -e "  Toolchain  : $GCC_MACHINE (flags: $GCC_FLAGS)"
+echo -e "  Toolchain  : LLVM / Clang (exclusivo)"
 echo -e "${GRAY}-------------------------------------------------------${NC}"
 echo -e "  Comandos para comenzar:"
 echo -e "    ${CYAN}itsuki run archivo.suki${NC}   Compilar y ejecutar"

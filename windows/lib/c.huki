@@ -1,57 +1,57 @@
 #pragma once
 
 extern "C" {
-    fn printf(fmt: char*, ...) -> int;
-    fn puts(str: char*) -> int;
-    fn putchar(c: int) -> int;
-    fn getchar() -> int;
-    fn sprintf(buffer: char*, fmt: char*, ...) -> int;
-    fn snprintf(buffer: char*, maxlen: int, fmt: char*, ...) -> int;
+    func printf(fmt: char*, ...) -> int;
+    func puts(str: char*) -> int;
+    func putchar(c: int) -> int;
+    func getchar() -> int;
+    func sprintf(buffer: char*, fmt: char*, ...) -> int;
+    func snprintf(buffer: char*, maxlen: int, fmt: char*, ...) -> int;
 
     // Manejo de archivos en C (FILE* como void*)
-    fn fopen(filename: char*, mode: char*) -> void*;
-    fn fclose(stream: void*) -> int;
-    fn fread(ptr: void*, size: int, count: int, stream: void*) -> int;
-    fn fwrite(ptr: void*, size: int, count: int, stream: void*) -> int;
-    fn fputs(str: char*, stream: void*) -> int;
-    fn fgets(str: char*, num: int, stream: void*) -> char*;
-    fn fseek(stream: void*, offset: int, origin: int) -> int;
-    fn ftell(stream: void*) -> int;
-    fn feof(stream: void*) -> int;
-    fn fflush(stream: void*) -> int;
-    fn remove(filename: char*) -> int;
-    fn rename(oldname: char*, newname: char*) -> int;
+    func fopen(filename: char*, mode: char*) -> void*;
+    func fclose(stream: void*) -> int;
+    func fread(ptr: void*, size: int, count: int, stream: void*) -> int;
+    func fwrite(ptr: void*, size: int, count: int, stream: void*) -> int;
+    func fputs(str: char*, stream: void*) -> int;
+    func fgets(str: char*, num: int, stream: void*) -> char*;
+    func fseek(stream: void*, offset: int, origin: int) -> int;
+    func ftell(stream: void*) -> int;
+    func feof(stream: void*) -> int;
+    func fflush(stream: void*) -> int;
+    func remove(filename: char*) -> int;
+    func rename(oldname: char*, newname: char*) -> int;
 
-    fn system(command: char*) -> int;
-    fn exit(status: int) -> void;
-    fn getenv(name: char*) -> char*;
-    fn atoi(str: char*) -> int;
-    fn atol(str: char*) -> int;
-    fn abs(n: int) -> int;
-    fn rand() -> int;
-    fn srand(seed: int) -> void;
-    fn qsort(base: void*, num: int, size: int, compar: void*) -> void;
+    func system(command: char*) -> int;
+    func exit(status: int) -> void;
+    func getenv(name: char*) -> char*;
+    func atoi(str: char*) -> int;
+    func atol(str: char*) -> int;
+    func abs(n: int) -> int;
+    func rand() -> int;
+    func srand(seed: int) -> void;
+    func qsort(base: void*, num: int, size: int, compar: void*) -> void;
 
-    fn malloc(size: int) -> void*;
-    fn calloc(num: int, size: int) -> void*;
-    fn realloc(ptr: void*, new_size: int) -> void*;
-    fn free(ptr: void*) -> void;
+    func malloc(size: int) -> void*;
+    func calloc(num: int, size: int) -> void*;
+    func realloc(ptr: void*, new_size: int) -> void*;
+    func free(ptr: void*) -> void;
 
-    fn strlen(s: char*) -> int;
-    fn strcpy(dest: char*, src: char*) -> char*;
-    fn strncpy(dest: char*, src: char*, n: int) -> char*;
-    fn strcat(dest: char*, src: char*) -> char*;
-    fn strncat(dest: char*, src: char*, n: int) -> char*;
-    fn strcmp(s1: char*, s2: char*) -> int;
-    fn strncmp(s1: char*, s2: char*, n: int) -> int;
-    fn strchr(s: char*, c: int) -> char*;
-    fn strstr(haystack: char*, needle: char*) -> char*;
+    func strlen(s: char*) -> int;
+    func strcpy(dest: char*, src: char*) -> char*;
+    func strncpy(dest: char*, src: char*, n: int) -> char*;
+    func strcat(dest: char*, src: char*) -> char*;
+    func strncat(dest: char*, src: char*, n: int) -> char*;
+    func strcmp(s1: char*, s2: char*) -> int;
+    func strncmp(s1: char*, s2: char*, n: int) -> int;
+    func strchr(s: char*, c: int) -> char*;
+    func strstr(haystack: char*, needle: char*) -> char*;
 
-    fn memset(dest: void*, val: int, count: int) -> void*;
-    fn memcpy(dest: void*, src: void*, count: int) -> void*;
-    fn memmove(dest: void*, src: void*, count: int) -> void*;
-    fn memcmp(s1: void*, s2: void*, count: int) -> int;
+    func memset(dest: void*, val: int, count: int) -> void*;
+    func memcpy(dest: void*, src: void*, count: int) -> void*;
+    func memmove(dest: void*, src: void*, count: int) -> void*;
+    func memcmp(s1: void*, s2: void*, count: int) -> int;
 
-    fn time(timer: void*) -> int;
-    fn clock() -> int;
+    func time(timer: void*) -> int;
+    func clock() -> int;
 }

@@ -27,41 +27,15 @@ if "%PROCESSOR_ARCHITECTURE%"=="AMD64" set "ARCH_BITS=64" & set "ARCH_NAME=x86_6
 if "%PROCESSOR_ARCHITEW6432%"=="AMD64" set "ARCH_BITS=64" & set "ARCH_NAME=x86_64"
 if "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "ARCH_BITS=64" & set "ARCH_NAME=arm64"
 
-set "GCC_FOUND=0"
-set "GCC_MACHINE=desconocido"
-set "GCC_BITS=%ARCH_BITS%"
-set "GCC_FLAGS="
-set "MULTILIB_OK=0"
+set "LLVM_FOUND=0"
+set "LLVM_VER=desconocido"
 
-where gcc >nul 2>&1
+where clang >nul 2>&1
 if !ERRORLEVEL! equ 0 (
-    set "GCC_FOUND=1"
-    for /f "tokens=*" %%g in ('gcc -dumpmachine 2^>nul') do set "GCC_MACHINE=%%g"
-    echo !GCC_MACHINE! | findstr /i "64" >nul
-    if !ERRORLEVEL! equ 0 (
-        set "GCC_BITS=64"
-        set "GCC_FLAGS=-m32"
-    ) else (
-        set "GCC_BITS=32"
-        set "GCC_FLAGS="
+    set "LLVM_FOUND=1"
+    for /f "tokens=*" %%g in ('clang --version 2^>nul') do (
+        if "!LLVM_VER!"=="desconocido" set "LLVM_VER=%%g"
     )
-
-    rem Test silencioso de multilib
-    set "PROBE_SRC=%TEMP%\itsuki_probe_%RANDOM%.c"
-    set "PROBE_EXE=%TEMP%\itsuki_probe_%RANDOM%.exe"
-    echo int main^(void^){return 0;} > "!PROBE_SRC!"
-    if "!GCC_BITS!"=="64" (
-        gcc -m32 "!PROBE_SRC!" -o "!PROBE_EXE!" >nul 2>&1
-        if !ERRORLEVEL! equ 0 (
-            set "MULTILIB_OK=1"
-        ) else (
-            set "MULTILIB_OK=0"
-        )
-    ) else (
-        set "MULTILIB_OK=1"
-    )
-    if exist "!PROBE_SRC!" del /f /q "!PROBE_SRC!" >nul 2>&1
-    if exist "!PROBE_EXE!" del /f /q "!PROBE_EXE!" >nul 2>&1
 )
 
 rem -----------------------------------------------------------
@@ -130,13 +104,10 @@ if not "%LIB_SRC%"=="" (
     echo #   Generado automaticamente durante la instalacion
     echo # ===========================================================
     echo os_name=windows
-    echo os_bits=%ARCH_BITS%
-    echo host_arch=%ARCH_NAME%
-    echo gcc_path=gcc
-    echo gcc_arch=%GCC_MACHINE%
-    echo gcc_bits=%GCC_BITS%
-    echo multilib_supported=%MULTILIB_OK%
-    echo gcc_flags=%GCC_FLAGS%
+    echo os_bits=!ARCH_BITS!
+    echo host_arch=!ARCH_NAME!
+    echo llvm_available=!LLVM_FOUND!
+    echo clang_path=clang
 ) > "%INSTALL_DIR%\arch.conf"
 
 rem Generar desinstalador silencioso
@@ -175,7 +146,7 @@ echo  =======================================================
 echo   Ejecutable : %BIN_DIR%\itsuki.exe
 echo   Runtime    : %LIB_DIR%
 echo   Config     : %INSTALL_DIR%\arch.conf
-echo   Toolchain  : %GCC_MACHINE% (flags: %GCC_FLAGS%)
+echo   Backend    : LLVM / Clang (!LLVM_VER!)
 echo  -------------------------------------------------------
 echo   Comandos para comenzar:
 echo     itsuki run archivo.suki   Compilar y ejecutar

@@ -67,13 +67,59 @@ void lexer_skip_whitespace(Lexer* lexer) {
     }
 }
 
+static Token* token_free_list = NULL;
+
 Token* init_token(TokenType type, char* value, int line, int column) {
-    Token* token = malloc(sizeof(Token));
+    Token* token = NULL;
+    if (token_free_list) {
+        token = token_free_list;
+        token_free_list = token->next_free;
+    } else {
+        token = malloc(sizeof(Token));
+    }
     token->type = type;
     token->value = value;
     token->line = line;
     token->column = column;
+    token->is_allocated = 1;
+    token->next_free = NULL;
     return token;
+}
+
+Token* init_token_static(TokenType type, const char* value, int line, int column) {
+    Token* token = NULL;
+    if (token_free_list) {
+        token = token_free_list;
+        token_free_list = token->next_free;
+    } else {
+        token = malloc(sizeof(Token));
+    }
+    token->type = type;
+    token->value = (char*)value;
+    token->line = line;
+    token->column = column;
+    token->is_allocated = 0;
+    token->next_free = NULL;
+    return token;
+}
+
+void token_free(Token* token) {
+    if (!token) return;
+    if (token->value && token->is_allocated) {
+        free(token->value);
+    }
+    token->value = NULL;
+    token->is_allocated = 0;
+    token->next_free = token_free_list;
+    token_free_list = token;
+}
+
+void token_pool_cleanup(void) {
+    while (token_free_list) {
+        Token* n = token_free_list->next_free;
+        free(token_free_list);
+        token_free_list = n;
+    }
 }
 
 Token* lexer_collect_id_or_keyword(Lexer* lexer) {
@@ -91,59 +137,140 @@ Token* lexer_collect_id_or_keyword(Lexer* lexer) {
     value[length] = '\0';
     
     TokenType type = TOKEN_IDENTIFIER;
-    if (strcmp(value, "namespace") == 0) type = TOKEN_NAMESPACE;
-    else if (strcmp(value, "using") == 0) type = TOKEN_USING;
-    else if (strcmp(value, "struct") == 0) type = TOKEN_STRUCT;
-    else if (strcmp(value, "var") == 0) type = TOKEN_VAR;
-    else if (strcmp(value, "const") == 0) type = TOKEN_CONST;
-    else if (strcmp(value, "fn") == 0) type = TOKEN_FN;
-    else if (strcmp(value, "return") == 0) type = TOKEN_RETURN;
-    else if (strcmp(value, "int") == 0) type = TOKEN_INT;
-    else if (strcmp(value, "float") == 0) type = TOKEN_FLOAT;
-    else if (strcmp(value, "double") == 0) type = TOKEN_DOUBLE;
-    else if (strcmp(value, "int64") == 0) type = TOKEN_INT64;
-    else if (strcmp(value, "uint64") == 0) type = TOKEN_UINT64;
-    else if (strcmp(value, "uint32") == 0) type = TOKEN_UINT32;
-    else if (strcmp(value, "uint16") == 0) type = TOKEN_UINT16;
-    else if (strcmp(value, "uint8") == 0) type = TOKEN_UINT8;
-    else if (strcmp(value, "int16") == 0) type = TOKEN_INT16;
-    else if (strcmp(value, "int8") == 0) type = TOKEN_INT8;
-    else if (strcmp(value, "void") == 0) type = TOKEN_VOID;
-    else if (strcmp(value, "char") == 0) type = TOKEN_CHAR;
-    else if (strcmp(value, "string") == 0) type = TOKEN_STRING_TYPE;
-    else if (strcmp(value, "bool") == 0) type = TOKEN_BOOL;
-    else if (strcmp(value, "true") == 0) type = TOKEN_TRUE;
-    else if (strcmp(value, "false") == 0) type = TOKEN_FALSE;
-    else if (strcmp(value, "NULL") == 0 || strcmp(value, "null") == 0) type = TOKEN_NULL;
-    else if (strcmp(value, "nullptr") == 0) type = TOKEN_NULLPTR;
-    else if (strcmp(value, "if") == 0) type = TOKEN_IF;
-    else if (strcmp(value, "else") == 0) type = TOKEN_ELSE;
-    else if (strcmp(value, "while") == 0) type = TOKEN_WHILE;
-    else if (strcmp(value, "for") == 0) type = TOKEN_FOR;
-    else if (strcmp(value, "union") == 0) type = TOKEN_UNION;
-    else if (strcmp(value, "typedef") == 0) type = TOKEN_TYPEDEF;
-    else if (strcmp(value, "enum") == 0) type = TOKEN_ENUM;
-    else if (strcmp(value, "extern") == 0) type = TOKEN_EXTERN;
-    else if (strcmp(value, "inline") == 0) type = TOKEN_INLINE;
-    else if (strcmp(value, "static") == 0) type = TOKEN_STATIC;
-    else if (strcmp(value, "break") == 0) type = TOKEN_BREAK;
-    else if (strcmp(value, "continue") == 0) type = TOKEN_CONTINUE;
-    else if (strcmp(value, "do") == 0) type = TOKEN_DO;
-    else if (strcmp(value, "switch") == 0) type = TOKEN_SWITCH;
-    else if (strcmp(value, "case") == 0) type = TOKEN_CASE;
-    else if (strcmp(value, "default") == 0) type = TOKEN_DEFAULT;
-    else if (strcmp(value, "class") == 0) type = TOKEN_CLASS;
-    else if (strcmp(value, "public") == 0) type = TOKEN_PUBLIC;
-    else if (strcmp(value, "private") == 0) type = TOKEN_PRIVATE;
-    else if (strcmp(value, "protected") == 0) type = TOKEN_PROTECTED;
-    else if (strcmp(value, "this") == 0) type = TOKEN_THIS;
-    else if (strcmp(value, "__asm__") == 0 || strcmp(value, "asm") == 0 || strcmp(value, "__asm") == 0) type = TOKEN_ASM;
-    else if (strcmp(value, "template") == 0) type = TOKEN_TEMPLATE;
-    else if (strcmp(value, "typename") == 0) type = TOKEN_TYPENAME;
-    else if (strcmp(value, "__c__") == 0 || strcmp(value, "__c_code__") == 0 || strcmp(value, "c_code") == 0) type = TOKEN_C_CODE;
-    else if (strcmp(value, "goto") == 0) type = TOKEN_GOTO;
-    else if (strcmp(value, "sizeof") == 0) type = TOKEN_SIZEOF;
-    else if (strcmp(value, "auto") == 0) type = TOKEN_AUTO;
+    switch (value[0]) {
+        case 'a':
+            if (length == 4 && strcmp(value, "auto") == 0) type = TOKEN_AUTO;
+            else if (length == 3 && strcmp(value, "asm") == 0) type = TOKEN_ASM;
+            break;
+        case 'b':
+            if (length == 4 && strcmp(value, "bool") == 0) type = TOKEN_BOOL;
+            else if (length == 5 && strcmp(value, "break") == 0) type = TOKEN_BREAK;
+            break;
+        case 'c':
+            if (length == 4) {
+                if (strcmp(value, "case") == 0) type = TOKEN_CASE;
+                else if (strcmp(value, "char") == 0) type = TOKEN_CHAR;
+            } else if (length == 5) {
+                if (strcmp(value, "class") == 0) type = TOKEN_CLASS;
+                else if (strcmp(value, "const") == 0) type = TOKEN_CONST;
+            } else if (length == 8 && strcmp(value, "continue") == 0) {
+                type = TOKEN_CONTINUE;
+            } else if (length == 6 && strcmp(value, "c_code") == 0) {
+                type = TOKEN_C_CODE;
+            }
+            break;
+        case 'd':
+            if (length == 2 && strcmp(value, "do") == 0) type = TOKEN_DO;
+            else if (length == 6 && strcmp(value, "double") == 0) type = TOKEN_DOUBLE;
+            else if (length == 7 && strcmp(value, "default") == 0) type = TOKEN_DEFAULT;
+            break;
+        case 'e':
+            if (length == 4) {
+                if (strcmp(value, "else") == 0) type = TOKEN_ELSE;
+                else if (strcmp(value, "enum") == 0) type = TOKEN_ENUM;
+            } else if (length == 6 && strcmp(value, "extern") == 0) {
+                type = TOKEN_EXTERN;
+            }
+            break;
+        case 'f':
+            if (length == 4 && strcmp(value, "func") == 0) type = TOKEN_FN;
+            else if (length == 2 && strcmp(value, "fn") == 0) type = TOKEN_FN;
+            else if (length == 3 && strcmp(value, "for") == 0) type = TOKEN_FOR;
+            else if (length == 5) {
+                if (strcmp(value, "false") == 0) type = TOKEN_FALSE;
+                else if (strcmp(value, "float") == 0) type = TOKEN_FLOAT;
+            }
+            break;
+        case 'g':
+            if (length == 4 && strcmp(value, "goto") == 0) type = TOKEN_GOTO;
+            break;
+        case 'i':
+            if (length == 2 && strcmp(value, "if") == 0) type = TOKEN_IF;
+            else if (length == 3 && strcmp(value, "int") == 0) type = TOKEN_INT;
+            else if (length == 4 && strcmp(value, "int8") == 0) type = TOKEN_INT8;
+            else if (length == 5) {
+                if (strcmp(value, "int16") == 0) type = TOKEN_INT16;
+                else if (strcmp(value, "int64") == 0) type = TOKEN_INT64;
+            } else if (length == 6 && strcmp(value, "inline") == 0) {
+                type = TOKEN_INLINE;
+            } else if (length == 9 && strcmp(value, "interface") == 0) {
+                type = TOKEN_INTERFACE;
+            }
+            break;
+        case 'l':
+            if (length == 4 && strcmp(value, "long") == 0) type = TOKEN_LONG;
+            break;
+        case 'n':
+            if (length == 4 && strcmp(value, "null") == 0) type = TOKEN_NULL;
+            else if (length == 7 && strcmp(value, "nullptr") == 0) type = TOKEN_NULLPTR;
+            else if (length == 9 && strcmp(value, "namespace") == 0) type = TOKEN_NAMESPACE;
+            break;
+        case 'N':
+            if (length == 4 && strcmp(value, "NULL") == 0) type = TOKEN_NULL;
+            break;
+        case 'o':
+            if (length == 8 && strcmp(value, "override") == 0) type = TOKEN_OVERRIDE;
+            break;
+        case 'p':
+            if (length == 6 && strcmp(value, "public") == 0) type = TOKEN_PUBLIC;
+            else if (length == 7 && strcmp(value, "private") == 0) type = TOKEN_PRIVATE;
+            else if (length == 9 && strcmp(value, "protected") == 0) type = TOKEN_PROTECTED;
+            break;
+        case 'r':
+            if (length == 6 && strcmp(value, "return") == 0) type = TOKEN_RETURN;
+            break;
+        case 's':
+            if (length == 5 && strcmp(value, "short") == 0) {
+                type = TOKEN_SHORT;
+            } else if (length == 6) {
+                if (strcmp(value, "struct") == 0) type = TOKEN_STRUCT;
+                else if (strcmp(value, "string") == 0) type = TOKEN_STRING_TYPE;
+                else if (strcmp(value, "static") == 0) type = TOKEN_STATIC;
+                else if (strcmp(value, "switch") == 0) type = TOKEN_SWITCH;
+                else if (strcmp(value, "sizeof") == 0) type = TOKEN_SIZEOF;
+            }
+            break;
+        case 't':
+            if (length == 4) {
+                if (strcmp(value, "this") == 0) type = TOKEN_THIS;
+                else if (strcmp(value, "true") == 0) type = TOKEN_TRUE;
+            } else if (length == 5 && strcmp(value, "trait") == 0) {
+                type = TOKEN_TRAIT;
+            } else if (length == 7 && strcmp(value, "typedef") == 0) {
+                type = TOKEN_TYPEDEF;
+            } else if (length == 8) {
+                if (strcmp(value, "template") == 0) type = TOKEN_TEMPLATE;
+                else if (strcmp(value, "typename") == 0) type = TOKEN_TYPENAME;
+            }
+            break;
+        case 'u':
+            if (length == 5) {
+                if (strcmp(value, "using") == 0) type = TOKEN_USING;
+                else if (strcmp(value, "union") == 0) type = TOKEN_UNION;
+                else if (strcmp(value, "uint8") == 0) type = TOKEN_UINT8;
+            } else if (length == 6) {
+                if (strcmp(value, "uint16") == 0) type = TOKEN_UINT16;
+                else if (strcmp(value, "uint32") == 0) type = TOKEN_UINT32;
+                else if (strcmp(value, "uint64") == 0) type = TOKEN_UINT64;
+            } else if (length == 8 && strcmp(value, "unsigned") == 0) {
+                type = TOKEN_UNSIGNED;
+            }
+            break;
+        case 'v':
+            if (length == 3 && strcmp(value, "var") == 0) type = TOKEN_VAR;
+            else if (length == 4 && strcmp(value, "void") == 0) type = TOKEN_VOID;
+            else if (length == 7 && strcmp(value, "virtual") == 0) type = TOKEN_VIRTUAL;
+            break;
+        case 'w':
+            if (length == 5 && strcmp(value, "while") == 0) type = TOKEN_WHILE;
+            break;
+        case '_':
+            if (strcmp(value, "__asm__") == 0 || strcmp(value, "__asm") == 0) type = TOKEN_ASM;
+            else if (strcmp(value, "__c__") == 0 || strcmp(value, "__c_code__") == 0) type = TOKEN_C_CODE;
+            break;
+        default:
+            break;
+    }
     
     return init_token(type, value, start_line, start_col);
 }
@@ -359,7 +486,7 @@ Token* lexer_collect_directive(Lexer* lexer) {
     }
     if (strcmp(directive, "include") == 0) {
         free(directive);
-        return init_token(TOKEN_INCLUDE, strdup("#include"), start_line, start_col);
+        return init_token_static(TOKEN_INCLUDE, "#include", start_line, start_col);
     }
     if (strcmp(directive, "pragma") == 0) {
         while (lexer->current_char != '\n' && lexer->current_char != '\0') {
@@ -412,28 +539,36 @@ Token* lexer_get_next_token(Lexer* lexer) {
         }
         
         // Operadores de 2 y 3 caracteres
+        if (lexer->current_char == ':' && lexer_peek(lexer) == '-' &&
+            lexer->source[lexer->current_pos + 1] != '\0' && lexer->source[lexer->current_pos + 2] == ':') {
+            lexer_advance(lexer);
+            lexer_advance(lexer);
+            lexer_advance(lexer);
+            return init_token_static(TOKEN_INHERIT, ":-:", start_line, start_col);
+        }
+
         if (lexer->current_char == ':' && lexer_peek(lexer) == ':') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_COLON_COLON, strdup("::"), start_line, start_col);
+            return init_token_static(TOKEN_COLON_COLON, "::", start_line, start_col);
         }
         
         if (lexer->current_char == '-' && lexer_peek(lexer) == '>') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_ARROW, strdup("->"), start_line, start_col);
+            return init_token_static(TOKEN_ARROW, "->", start_line, start_col);
         }
 
         if (lexer->current_char == '=' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_EQ, strdup("=="), start_line, start_col);
+            return init_token_static(TOKEN_EQ, "==", start_line, start_col);
         }
 
         if (lexer->current_char == '!' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_NEQ, strdup("!="), start_line, start_col);
+            return init_token_static(TOKEN_NEQ, "!=", start_line, start_col);
         }
 
         if (lexer->current_char == '<' && lexer_peek(lexer) == '<') {
@@ -441,9 +576,9 @@ Token* lexer_get_next_token(Lexer* lexer) {
             lexer_advance(lexer);
             if (lexer->current_char == '=') {
                 lexer_advance(lexer);
-                return init_token(TOKEN_SHL_ASSIGN, strdup("<<="), start_line, start_col);
+                return init_token_static(TOKEN_SHL_ASSIGN, "<<=", start_line, start_col);
             }
-            return init_token(TOKEN_SHL, strdup("<<"), start_line, start_col);
+            return init_token_static(TOKEN_SHL, "<<", start_line, start_col);
         }
 
         if (lexer->current_char == '>' && lexer_peek(lexer) == '>') {
@@ -451,198 +586,198 @@ Token* lexer_get_next_token(Lexer* lexer) {
             lexer_advance(lexer);
             if (lexer->current_char == '=') {
                 lexer_advance(lexer);
-                return init_token(TOKEN_SHR_ASSIGN, strdup(">>="), start_line, start_col);
+                return init_token_static(TOKEN_SHR_ASSIGN, ">>=", start_line, start_col);
             }
-            return init_token(TOKEN_SHR, strdup(">>"), start_line, start_col);
+            return init_token_static(TOKEN_SHR, ">>", start_line, start_col);
         }
 
         if (lexer->current_char == '<' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_LE, strdup("<="), start_line, start_col);
+            return init_token_static(TOKEN_LE, "<=", start_line, start_col);
         }
 
         if (lexer->current_char == '>' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_GE, strdup(">="), start_line, start_col);
+            return init_token_static(TOKEN_GE, ">=", start_line, start_col);
         }
 
         if (lexer->current_char == '&' && lexer_peek(lexer) == '&') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_AND, strdup("&&"), start_line, start_col);
+            return init_token_static(TOKEN_AND, "&&", start_line, start_col);
         }
 
         if (lexer->current_char == '&' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_AMP_ASSIGN, strdup("&="), start_line, start_col);
+            return init_token_static(TOKEN_AMP_ASSIGN, "&=", start_line, start_col);
         }
 
         if (lexer->current_char == '|' && lexer_peek(lexer) == '|') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_OR, strdup("||"), start_line, start_col);
+            return init_token_static(TOKEN_OR, "||", start_line, start_col);
         }
 
         if (lexer->current_char == '|' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_PIPE_ASSIGN, strdup("|="), start_line, start_col);
+            return init_token_static(TOKEN_PIPE_ASSIGN, "|=", start_line, start_col);
         }
 
         if (lexer->current_char == '^' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_CARET_ASSIGN, strdup("^="), start_line, start_col);
+            return init_token_static(TOKEN_CARET_ASSIGN, "^=", start_line, start_col);
         }
 
         if (lexer->current_char == '+' && lexer_peek(lexer) == '+') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_INC, strdup("++"), start_line, start_col);
+            return init_token_static(TOKEN_INC, "++", start_line, start_col);
         }
 
         if (lexer->current_char == '+' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_PLUS_ASSIGN, strdup("+="), start_line, start_col);
+            return init_token_static(TOKEN_PLUS_ASSIGN, "+=", start_line, start_col);
         }
 
         if (lexer->current_char == '-' && lexer_peek(lexer) == '-') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_DEC, strdup("--"), start_line, start_col);
+            return init_token_static(TOKEN_DEC, "--", start_line, start_col);
         }
 
         if (lexer->current_char == '-' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_MINUS_ASSIGN, strdup("-="), start_line, start_col);
+            return init_token_static(TOKEN_MINUS_ASSIGN, "-=", start_line, start_col);
         }
 
         if (lexer->current_char == '*' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_STAR_ASSIGN, strdup("*="), start_line, start_col);
+            return init_token_static(TOKEN_STAR_ASSIGN, "*=", start_line, start_col);
         }
 
         if (lexer->current_char == '/' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_SLASH_ASSIGN, strdup("/="), start_line, start_col);
+            return init_token_static(TOKEN_SLASH_ASSIGN, "/=", start_line, start_col);
         }
 
         if (lexer->current_char == '%' && lexer_peek(lexer) == '=') {
             lexer_advance(lexer);
             lexer_advance(lexer);
-            return init_token(TOKEN_MOD_ASSIGN, strdup("%="), start_line, start_col);
+            return init_token_static(TOKEN_MOD_ASSIGN, "%=", start_line, start_col);
         }
         
         // Operadores y delimitadores de un caracter
         switch (lexer->current_char) {
             case ':': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_COLON, strdup(":"), start_line, start_col);
+                return init_token_static(TOKEN_COLON, ":", start_line, start_col);
             }
             case ';': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_SEMICOLON, strdup(";"), start_line, start_col);
+                return init_token_static(TOKEN_SEMICOLON, ";", start_line, start_col);
             }
             case ',': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_COMMA, strdup(","), start_line, start_col);
+                return init_token_static(TOKEN_COMMA, ",", start_line, start_col);
             }
             case '.': {
                 if (lexer_peek(lexer) == '.' && lexer->source[lexer->current_pos + 1] != '\0' && lexer->source[lexer->current_pos + 2] == '.') {
                     lexer_advance(lexer);
                     lexer_advance(lexer);
                     lexer_advance(lexer);
-                    return init_token(TOKEN_ELLIPSIS, strdup("..."), start_line, start_col);
+                    return init_token_static(TOKEN_ELLIPSIS, "...", start_line, start_col);
                 }
                 lexer_advance(lexer);
-                return init_token(TOKEN_DOT, strdup("."), start_line, start_col);
+                return init_token_static(TOKEN_DOT, ".", start_line, start_col);
             }
             case '=': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_ASSIGN, strdup("="), start_line, start_col);
+                return init_token_static(TOKEN_ASSIGN, "=", start_line, start_col);
             }
             case '+': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_PLUS, strdup("+"), start_line, start_col);
+                return init_token_static(TOKEN_PLUS, "+", start_line, start_col);
             }
             case '-': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_MINUS, strdup("-"), start_line, start_col);
+                return init_token_static(TOKEN_MINUS, "-", start_line, start_col);
             }
             case '*': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_STAR, strdup("*"), start_line, start_col);
+                return init_token_static(TOKEN_STAR, "*", start_line, start_col);
             }
             case '/': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_SLASH, strdup("/"), start_line, start_col);
+                return init_token_static(TOKEN_SLASH, "/", start_line, start_col);
             }
             case '%': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_MOD, strdup("%"), start_line, start_col);
+                return init_token_static(TOKEN_MOD, "%", start_line, start_col);
             }
             case '!': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_BANG, strdup("!"), start_line, start_col);
+                return init_token_static(TOKEN_BANG, "!", start_line, start_col);
             }
             case '(': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_LPAREN, strdup("("), start_line, start_col);
+                return init_token_static(TOKEN_LPAREN, "(", start_line, start_col);
             }
             case ')': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_RPAREN, strdup(")"), start_line, start_col);
+                return init_token_static(TOKEN_RPAREN, ")", start_line, start_col);
             }
             case '{': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_LBRACE, strdup("{"), start_line, start_col);
+                return init_token_static(TOKEN_LBRACE, "{", start_line, start_col);
             }
             case '}': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_RBRACE, strdup("}"), start_line, start_col);
+                return init_token_static(TOKEN_RBRACE, "}", start_line, start_col);
             }
             case '[': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_LBRACKET, strdup("["), start_line, start_col);
+                return init_token_static(TOKEN_LBRACKET, "[", start_line, start_col);
             }
             case ']': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_RBRACKET, strdup("]"), start_line, start_col);
+                return init_token_static(TOKEN_RBRACKET, "]", start_line, start_col);
             }
             case '<': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_LANGLE, strdup("<"), start_line, start_col);
+                return init_token_static(TOKEN_LANGLE, "<", start_line, start_col);
             }
             case '>': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_RANGLE, strdup(">"), start_line, start_col);
+                return init_token_static(TOKEN_RANGLE, ">", start_line, start_col);
             }
             case '&': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_AMPERSAND, strdup("&"), start_line, start_col);
+                return init_token_static(TOKEN_AMPERSAND, "&", start_line, start_col);
             }
             case '|': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_PIPE, strdup("|"), start_line, start_col);
+                return init_token_static(TOKEN_PIPE, "|", start_line, start_col);
             }
             case '^': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_CARET, strdup("^"), start_line, start_col);
+                return init_token_static(TOKEN_CARET, "^", start_line, start_col);
             }
             case '~': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_TILDE, strdup("~"), start_line, start_col);
+                return init_token_static(TOKEN_TILDE, "~", start_line, start_col);
             }
             case '?': {
                 lexer_advance(lexer);
-                return init_token(TOKEN_QUESTION, strdup("?"), start_line, start_col);
+                return init_token_static(TOKEN_QUESTION, "?", start_line, start_col);
             }
         }
         

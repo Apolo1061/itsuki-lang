@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <math.h>
 #include <time.h>
+#include <ctype.h>
 
 // I/O y consola para x86_64
 void fundamental_printf(const char* fmt, ...) {
@@ -41,6 +42,7 @@ void fundamental_println_empty(void) {
     fflush(stdout);
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
 void fundamental_print_int(long long n) {
     printf("%lld", n);
     fflush(stdout);
@@ -50,6 +52,17 @@ void fundamental_println_int(long long n) {
     printf("%lld\n", n);
     fflush(stdout);
 }
+#else
+void fundamental_print_int(int n) {
+    printf("%d", n);
+    fflush(stdout);
+}
+
+void fundamental_println_int(int n) {
+    printf("%d\n", n);
+    fflush(stdout);
+}
+#endif
 
 void fundamental_print_float(double d) {
     printf("%f", d);
@@ -124,6 +137,30 @@ char* fundamental_strncpy(char* dest, const char* src, size_t n) {
 
 int fundamental_strcmp(const char* s1, const char* s2) {
     return strcmp(s1, s2);
+}
+
+int fundamental_strncmp(const char* s1, const char* s2, size_t n) {
+    return strncmp(s1, s2, n);
+}
+
+char* fundamental_strdup(const char* s) {
+    return _strdup(s);
+}
+
+char* fundamental_strrchr(const char* s, int c) {
+    return strrchr(s, c);
+}
+
+int fundamental_to_upper(int c) {
+    return toupper(c);
+}
+
+int fundamental_to_lower(int c) {
+    return tolower(c);
+}
+
+int fundamental_is_space(int c) {
+    return isspace(c);
 }
 
 char* fundamental_strcat(char* dest, const char* src) {
@@ -325,4 +362,72 @@ __asm__(
 "    jmp *%ecx\n"
 );
 #endif
+
+// ========================================================
+// Soporte de Runtime para PGO (Profile-Guided Optimization)
+// ========================================================
+typedef struct {
+    const char* name;
+    void* counter;
+    int is_64bit;
+} __ItsukiPGOEntry;
+
+#define __ITSUKI_MAX_PGO_FUNCS 2048
+static __ItsukiPGOEntry __itsuki_pgo_entries[__ITSUKI_MAX_PGO_FUNCS];
+static int __itsuki_pgo_entry_count = 0;
+static char __itsuki_pgo_output_path[260] = "itsuki.prof";
+static int __itsuki_pgo_atexit_registered = 0;
+
+void itsuki_pgo_dump(void) {
+    if (__itsuki_pgo_entry_count == 0) return;
+    FILE* f = fopen(__itsuki_pgo_output_path, "w");
+    if (!f) return;
+    fprintf(f, "# ITSUKI PROFILE DATA v1\n");
+    fprintf(f, "[FUNCTIONS]\n");
+    for (int i = 0; i < __itsuki_pgo_entry_count; i++) {
+        long long val = 0;
+        if (__itsuki_pgo_entries[i].counter) {
+            if (__itsuki_pgo_entries[i].is_64bit) {
+                val = *(long long*)__itsuki_pgo_entries[i].counter;
+            } else {
+                val = *(int*)__itsuki_pgo_entries[i].counter;
+            }
+        }
+        fprintf(f, "%s %lld\n", __itsuki_pgo_entries[i].name, val);
+    }
+    fclose(f);
+}
+
+void _itsuki_pgo_dump(void) {
+    itsuki_pgo_dump();
+}
+
+void itsuki_pgo_set_file(const char* path) {
+    if (path && path[0] != '\0') {
+        strncpy(__itsuki_pgo_output_path, path, sizeof(__itsuki_pgo_output_path) - 1);
+        __itsuki_pgo_output_path[sizeof(__itsuki_pgo_output_path) - 1] = '\0';
+    }
+}
+
+void _itsuki_pgo_set_file(const char* path) {
+    itsuki_pgo_set_file(path);
+}
+
+void itsuki_pgo_register(const char* name, void* counter, int is_64bit) {
+    if (!__itsuki_pgo_atexit_registered) {
+        atexit(itsuki_pgo_dump);
+        __itsuki_pgo_atexit_registered = 1;
+    }
+    if (__itsuki_pgo_entry_count < __ITSUKI_MAX_PGO_FUNCS) {
+        __itsuki_pgo_entries[__itsuki_pgo_entry_count].name = name;
+        __itsuki_pgo_entries[__itsuki_pgo_entry_count].counter = counter;
+        __itsuki_pgo_entries[__itsuki_pgo_entry_count].is_64bit = is_64bit;
+        __itsuki_pgo_entry_count++;
+    }
+}
+
+void _itsuki_pgo_register(const char* name, void* counter, int is_64bit) {
+    itsuki_pgo_register(name, counter, is_64bit);
+}
+
 

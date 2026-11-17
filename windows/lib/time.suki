@@ -5,18 +5,18 @@
 
 #ifdef _WIN32
 extern "C" {
-    fn _time32(t: void*) -> int;
-    fn _localtime32(t: void*) -> struct tm*;
-    fn _gmtime32(t: void*) -> struct tm*;
+    func _time32(t: void*) -> int;
+    func _localtime32(t: void*) -> struct tm*;
+    func _gmtime32(t: void*) -> struct tm*;
 }
 #define sys_time_now(t) _time32(t)
 #define sys_time_local(t) _localtime32(t)
 #define sys_time_utc(t) _gmtime32(t)
 #else
 extern "C" {
-    fn time(t: void*) -> int;
-    fn localtime(t: void*) -> struct tm*;
-    fn gmtime(t: void*) -> struct tm*;
+    func time(t: void*) -> int;
+    func localtime(t: void*) -> struct tm*;
+    func gmtime(t: void*) -> struct tm*;
 }
 #define sys_time_now(t) time(t)
 #define sys_time_local(t) localtime(t)
@@ -27,50 +27,50 @@ namespace time {
 
     // --- Obtención de Tiempo y Cronometrado ---
 
-    fn now() -> int {
+    func now() -> int {
         return sys_time_now(0);
     }
 
-    fn sec() -> int {
+    func sec() -> int {
         return sys_time_now(0);
     }
 
-    fn ms() -> int {
+    func ms() -> int {
         return fundamental::get_tick_count();
     }
 
-    fn clock_ms() -> int {
+    func clock_ms() -> int {
         return fundamental::get_tick_count();
     }
 
-    fn sleep(ms: int) -> void {
+    func sleep(ms: int) -> void {
         fundamental::sleep(ms);
     }
 
-    fn sleep_sec(seconds: int) -> void {
+    func sleep_sec(seconds: int) -> void {
         if (seconds > 0) {
             fundamental::sleep(seconds * 1000);
         }
     }
 
-    fn diff_sec(start_sec: int, end_sec: int) -> int {
+    func diff_sec(start_sec: int, end_sec: int) -> int {
         return end_sec - start_sec;
     }
 
-    fn diff_ms(start_ms: int, end_ms: int) -> int {
+    func diff_ms(start_ms: int, end_ms: int) -> int {
         return end_ms - start_ms;
     }
 
     // --- Cálculos de Calendario ---
 
-    fn is_leap_year(year: int) -> int {
+    func is_leap_year(year: int) -> int {
         if (year % 4 != 0) { return 0; }
         if (year % 100 != 0) { return 1; }
         if (year % 400 != 0) { return 0; }
         return 1;
     }
 
-    fn days_in_month(year: int, month: int) -> int {
+    func days_in_month(year: int, month: int) -> int {
         if (month < 1 || month > 12) { return 0; }
         if (month == 2) {
             return is_leap_year(year) ? 29 : 28;
@@ -81,7 +81,7 @@ namespace time {
         return 31;
     }
 
-    fn day_of_week(year: int, month: int, day: int) -> int {
+    func day_of_week(year: int, month: int, day: int) -> int {
         var y = year;
         if (month < 3) {
             y = y - 1;
@@ -105,7 +105,7 @@ namespace time {
         return w;
     }
 
-    fn day_of_year(year: int, month: int, day: int) -> int {
+    func day_of_year(year: int, month: int, day: int) -> int {
         var total = 0;
         for (var m = 1; m < month; m++) {
             total = total + days_in_month(year, m);
@@ -115,7 +115,7 @@ namespace time {
 
     // --- Conversión y Desglose ---
 
-    fn to_datetime(timestamp: int, dt: struct DateTime*) -> void {
+    func to_datetime(timestamp: int, dt: struct DateTime*) -> void {
         if (dt == 0) { return; }
         if (timestamp < 0) { timestamp = 0; }
 
@@ -155,7 +155,7 @@ namespace time {
         dt->is_dst = 0;
     }
 
-    fn to_timestamp(dt: struct DateTime*) -> int {
+    func to_timestamp(dt: struct DateTime*) -> int {
         if (dt == 0) { return 0; }
         var days = 0;
         for (var y = 1970; y < dt->year; y++) {
@@ -169,7 +169,7 @@ namespace time {
         return total_sec;
     }
 
-    fn local(dt: struct DateTime*) -> void {
+    func local(dt: struct DateTime*) -> void {
         if (dt == 0) { return; }
         var now_sec = now();
         var ptm = sys_time_local(&now_sec);
@@ -188,7 +188,7 @@ namespace time {
         }
     }
 
-    fn utc(dt: struct DateTime*) -> void {
+    func utc(dt: struct DateTime*) -> void {
         if (dt == 0) { return; }
         var now_sec = now();
         var ptm = sys_time_utc(&now_sec);
@@ -209,33 +209,33 @@ namespace time {
 
     // --- Formato de Cadenas ---
 
-    fn format(dt: struct DateTime*, buf: char*, max_len: int) -> char* {
+    func format(dt: struct DateTime*, buf: char*, max_len: int) -> char* {
         if (dt == 0 || buf == 0 || max_len <= 0) { return ""; }
         snprintf(buf, max_len, "%04d-%02d-%02d %02d:%02d:%02d",
             dt->year, dt->month, dt->day, dt->hour, dt->min, dt->sec);
         return buf;
     }
 
-    fn format_date(dt: struct DateTime*, buf: char*, max_len: int) -> char* {
+    func format_date(dt: struct DateTime*, buf: char*, max_len: int) -> char* {
         if (dt == 0 || buf == 0 || max_len <= 0) { return ""; }
         snprintf(buf, max_len, "%04d-%02d-%02d", dt->year, dt->month, dt->day);
         return buf;
     }
 
-    fn format_time(dt: struct DateTime*, buf: char*, max_len: int) -> char* {
+    func format_time(dt: struct DateTime*, buf: char*, max_len: int) -> char* {
         if (dt == 0 || buf == 0 || max_len <= 0) { return ""; }
         snprintf(buf, max_len, "%02d:%02d:%02d", dt->hour, dt->min, dt->sec);
         return buf;
     }
 
-    fn str_now(buf: char*, max_len: int) -> char* {
+    func str_now(buf: char*, max_len: int) -> char* {
         if (buf == 0 || max_len <= 0) { return ""; }
         var dt: struct DateTime;
         local(&dt);
         return format(&dt, buf, max_len);
     }
 
-    fn day_name(wday: int) -> char* {
+    func day_name(wday: int) -> char* {
         if (wday == 0) { return "Domingo"; }
         if (wday == 1) { return "Lunes"; }
         if (wday == 2) { return "Martes"; }
@@ -246,7 +246,7 @@ namespace time {
         return "Desconocido";
     }
 
-    fn month_name(month: int) -> char* {
+    func month_name(month: int) -> char* {
         if (month == 1) { return "Enero"; }
         if (month == 2) { return "Febrero"; }
         if (month == 3) { return "Marzo"; }
@@ -264,21 +264,21 @@ namespace time {
 
     // --- Medición de Rendimiento (Benchmark) ---
 
-    fn benchmark_start(b: struct Benchmark*) -> void {
+    func benchmark_start(b: struct Benchmark*) -> void {
         if (b == 0) { return; }
         b->start_ms = fundamental::get_tick_count();
         b->end_ms = 0;
         b->elapsed_ms = 0;
     }
 
-    fn benchmark_stop(b: struct Benchmark*) -> int {
+    func benchmark_stop(b: struct Benchmark*) -> int {
         if (b == 0) { return 0; }
         b->end_ms = fundamental::get_tick_count();
         b->elapsed_ms = b->end_ms - b->start_ms;
         return b->elapsed_ms;
     }
 
-    fn benchmark_elapsed(b: struct Benchmark*) -> int {
+    func benchmark_elapsed(b: struct Benchmark*) -> int {
         if (b == 0) { return 0; }
         if (b->end_ms > 0) {
             return b->elapsed_ms;

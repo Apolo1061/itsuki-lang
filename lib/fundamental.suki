@@ -4,7 +4,7 @@
 
 namespace fundamental {
 
-    fn vector_init(v: struct Vector*, initial_cap: int) -> void {
+    func vector_init(v: struct Vector*, initial_cap: int) -> void {
         if (initial_cap <= 0) {
             initial_cap = 4;
         }
@@ -13,22 +13,20 @@ namespace fundamental {
         v->capacity = initial_cap;
     }
 
-    fn vector_push(v: struct Vector*, val: int) -> void {
+    func vector_push(v: struct Vector*, val: int) -> void {
         if (v->size >= v->capacity) {
             int new_cap = v->capacity * 2;
-            int* new_data = malloc(new_cap * 4);
-            for (int i = 0; i < v->size; i++) {
-                new_data[i] = v->data[i];
+            int* new_data = realloc(v->data, new_cap * 4);
+            if (new_data != 0) {
+                v->data = new_data;
+                v->capacity = new_cap;
             }
-            free(v->data);
-            v->data = new_data;
-            v->capacity = new_cap;
         }
         v->data[v->size] = val;
         v->size++;
     }
 
-    fn vector_pop(v: struct Vector*) -> int {
+    func vector_pop(v: struct Vector*) -> int {
         if (v->size <= 0) {
             return 0;
         }
@@ -36,20 +34,20 @@ namespace fundamental {
         return v->data[v->size];
     }
 
-    inline fn vector_get(v: struct Vector*, idx: int) -> int {
+    inline func vector_get(v: struct Vector*, idx: int) -> int {
         if (idx < 0 || idx >= v->size) {
             return 0;
         }
         return v->data[idx];
     }
 
-    inline fn vector_set(v: struct Vector*, idx: int, val: int) -> void {
+    inline func vector_set(v: struct Vector*, idx: int, val: int) -> void {
         if (idx >= 0 && idx < v->size) {
             v->data[idx] = val;
         }
     }
 
-    fn vector_free(v: struct Vector*) -> void {
+    func vector_free(v: struct Vector*) -> void {
         if (v->data != 0) {
             free(v->data);
             v->data = 0;
@@ -59,7 +57,7 @@ namespace fundamental {
     }
 
     // Algoritmo: Ordenamiento Rapido (QuickSort) in-place
-    fn qsort(arr: int*, low: int, high: int) -> void {
+    func qsort(arr: int*, low: int, high: int) -> void {
         if (low < high) {
             int pivot = arr[high];
             int i = low - 1;
@@ -82,7 +80,7 @@ namespace fundamental {
     }
 
     // Algoritmo: Busqueda Binaria (Binary Search)
-    fn binary_search(arr: int*, n: int, target: int) -> int {
+    func binary_search(arr: int*, n: int, target: int) -> int {
         int left = 0;
         int right = n - 1;
         while (left <= right) {
@@ -100,7 +98,7 @@ namespace fundamental {
     }
 
     // Invertir arreglo in-place
-    fn reverse_array(arr: int*, n: int) -> void {
+    func reverse_array(arr: int*, n: int) -> void {
         int left = 0;
         int right = n - 1;
         while (left < right) {

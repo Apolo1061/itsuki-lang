@@ -11,48 +11,48 @@ namespace math {
     const int MAX_INT = 2147483647;
     const int MIN_INT = -2147483648;
 
-    fn abs(x: int) -> int;
-    fn sign(x: int) -> int;
-    fn min(a: int, b: int) -> int;
-    fn max(a: int, b: int) -> int;
-    fn min3(a: int, b: int, c: int) -> int;
-    fn max3(a: int, b: int, c: int) -> int;
-    fn clamp(val: int, min_val: int, max_val: int) -> int;
-    fn lerp(a: int, b: int, t_percent: int) -> int;
-    fn map_range(val: int, in_min: int, in_max: int, out_min: int, out_max: int) -> int;
+    func abs(x: int) -> int;
+    func sign(x: int) -> int;
+    func min(a: int, b: int) -> int;
+    func max(a: int, b: int) -> int;
+    func min3(a: int, b: int, c: int) -> int;
+    func max3(a: int, b: int, c: int) -> int;
+    func clamp(val: int, min_val: int, max_val: int) -> int;
+    func lerp(a: int, b: int, t_percent: int) -> int;
+    func map_range(val: int, in_min: int, in_max: int, out_min: int, out_max: int) -> int;
 
-    fn pow(base: int, exp: int) -> int;
-    fn sqrt(x: int) -> int;
-    fn cbrt(x: int) -> int;
-    fn hypot(a: int, b: int) -> int;
-    fn log2(x: int) -> int;
-    fn log10(x: int) -> int;
-    fn is_power_of_two(x: int) -> int;
-    fn next_power_of_two(x: int) -> int;
+    func pow(base: int, exp: int) -> int;
+    func sqrt(x: int) -> int;
+    func cbrt(x: int) -> int;
+    func hypot(a: int, b: int) -> int;
+    func log2(x: int) -> int;
+    func log10(x: int) -> int;
+    func is_power_of_two(x: int) -> int;
+    func next_power_of_two(x: int) -> int;
 
-    fn gcd(a: int, b: int) -> int;
-    fn lcm(a: int, b: int) -> int;
-    fn is_even(x: int) -> int;
-    fn is_odd(x: int) -> int;
-    fn is_prime(n: int) -> int;
-    fn next_prime(n: int) -> int;
-    fn factorial(n: int) -> int;
-    fn combinations(n: int, k: int) -> int;
-    fn permutations(n: int, k: int) -> int;
-    fn fibonacci(n: int) -> int;
+    func gcd(a: int, b: int) -> int;
+    func lcm(a: int, b: int) -> int;
+    func is_even(x: int) -> int;
+    func is_odd(x: int) -> int;
+    func is_prime(n: int) -> int;
+    func next_prime(n: int) -> int;
+    func factorial(n: int) -> int;
+    func combinations(n: int, k: int) -> int;
+    func permutations(n: int, k: int) -> int;
+    func fibonacci(n: int) -> int;
 
-    fn sin_deg(deg: int) -> int;
-    fn cos_deg(deg: int) -> int;
-    fn tan_deg(deg: int) -> int;
+    func sin_deg(deg: int) -> int;
+    func cos_deg(deg: int) -> int;
+    func tan_deg(deg: int) -> int;
 
-    fn distance_2d(x1: int, y1: int, x2: int, y2: int) -> int;
-    fn manhattan_distance(x1: int, y1: int, x2: int, y2: int) -> int;
-    fn area_rectangle(width: int, height: int) -> int;
-    fn perimeter_rectangle(width: int, height: int) -> int;
-    fn area_triangle(base: int, height: int) -> int;
-    fn area_circle_approx(radius: int) -> int;
+    func distance_2d(x1: int, y1: int, x2: int, y2: int) -> int;
+    func manhattan_distance(x1: int, y1: int, x2: int, y2: int) -> int;
+    func area_rectangle(width: int, height: int) -> int;
+    func perimeter_rectangle(width: int, height: int) -> int;
+    func area_triangle(base: int, height: int) -> int;
+    func area_circle_approx(radius: int) -> int;
 
-    fn rand_range(min_val: int, max_val: int) -> int;
-    fn rand_choice(a: int, b: int) -> int;
-    fn rand_bool() -> int;
+    func rand_range(min_val: int, max_val: int) -> int;
+    func rand_choice(a: int, b: int) -> int;
+    func rand_bool() -> int;
 }

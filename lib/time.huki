@@ -51,39 +51,39 @@ typedef struct tm tm_t;
 namespace time {
 
     // --- Obtención de Tiempo y Cronometrado ---
-    fn now() -> int;
-    fn sec() -> int;
-    fn ms() -> int;
-    fn clock_ms() -> int;
-    fn sleep(ms: int) -> void;
-    fn sleep_sec(seconds: int) -> void;
-    fn diff_sec(start_sec: int, end_sec: int) -> int;
-    fn diff_ms(start_ms: int, end_ms: int) -> int;
+    func now() -> int;
+    func sec() -> int;
+    func ms() -> int;
+    func clock_ms() -> int;
+    func sleep(ms: int) -> void;
+    func sleep_sec(seconds: int) -> void;
+    func diff_sec(start_sec: int, end_sec: int) -> int;
+    func diff_ms(start_ms: int, end_ms: int) -> int;
 
     // --- Cálculos de Calendario ---
-    fn is_leap_year(year: int) -> int;
-    fn days_in_month(year: int, month: int) -> int;
-    fn day_of_week(year: int, month: int, day: int) -> int;
-    fn day_of_year(year: int, month: int, day: int) -> int;
+    func is_leap_year(year: int) -> int;
+    func days_in_month(year: int, month: int) -> int;
+    func day_of_week(year: int, month: int, day: int) -> int;
+    func day_of_year(year: int, month: int, day: int) -> int;
 
     // --- Conversión y Desglose ---
-    fn to_datetime(timestamp: int, dt: struct DateTime*) -> void;
-    fn to_timestamp(dt: struct DateTime*) -> int;
-    fn local(dt: struct DateTime*) -> void;
-    fn utc(dt: struct DateTime*) -> void;
+    func to_datetime(timestamp: int, dt: struct DateTime*) -> void;
+    func to_timestamp(dt: struct DateTime*) -> int;
+    func local(dt: struct DateTime*) -> void;
+    func utc(dt: struct DateTime*) -> void;
 
     // --- Formato de Cadenas ---
-    fn format(dt: struct DateTime*, buf: char*, max_len: int) -> char*;
-    fn format_date(dt: struct DateTime*, buf: char*, max_len: int) -> char*;
-    fn format_time(dt: struct DateTime*, buf: char*, max_len: int) -> char*;
-    fn str_now(buf: char*, max_len: int) -> char*;
-    fn day_name(wday: int) -> char*;
-    fn month_name(month: int) -> char*;
+    func format(dt: struct DateTime*, buf: char*, max_len: int) -> char*;
+    func format_date(dt: struct DateTime*, buf: char*, max_len: int) -> char*;
+    func format_time(dt: struct DateTime*, buf: char*, max_len: int) -> char*;
+    func str_now(buf: char*, max_len: int) -> char*;
+    func day_name(wday: int) -> char*;
+    func month_name(month: int) -> char*;
 
     // --- Medición de Rendimiento (Benchmark) ---
-    fn benchmark_start(b: struct Benchmark*) -> void;
-    fn benchmark_stop(b: struct Benchmark*) -> int;
-    fn benchmark_elapsed(b: struct Benchmark*) -> int;
+    func benchmark_start(b: struct Benchmark*) -> void;
+    func benchmark_stop(b: struct Benchmark*) -> int;
+    func benchmark_elapsed(b: struct Benchmark*) -> int;
 }
 
 #ifndef _TIME_HUKI_INSIDE_SUKI_

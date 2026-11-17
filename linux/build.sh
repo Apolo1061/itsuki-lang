@@ -23,7 +23,7 @@ echo ""
 # 25%
 echo -e "${YELLOW} [====----------------]  25%  Detectando arquitectura y toolchain...${NC}"
 HOST_ARCH=$(uname -m)
-GCC_ARCH=$(gcc -dumpmachine 2>/dev/null || echo "desconocido")
+LLVM_VER=$(clang --version 2>/dev/null | head -n 1 || echo "desconocido")
 
 # 50%
 echo -e "${YELLOW} [========------------]  50%  Verificando archivos fuente...${NC}"
@@ -33,14 +33,19 @@ if [ ! -f "src/main.c" ]; then
 fi
 
 # 75%
-echo -e "${YELLOW} [============--------]  75%  Compilando codigo C nativo con GCC...${NC}"
-gcc -Wall -Wextra -Wpedantic -Os -s -fno-ident -fno-asynchronous-unwind-tables -Iheaders src/*.c -o itsuki
+echo -e "${YELLOW} [============--------]  75%  Compilando codigo C nativo con LLVM / Clang...${NC}"
+if ! command -v clang >/dev/null 2>&1; then
+    echo -e "${RED}[ERROR] Clang / LLVM no detectado en PATH.${NC}"
+    echo -e "       Itsuki requiere LLVM / Clang como unico motor oficial."
+    exit 1
+fi
+clang -Wall -Wextra -O2 -s -Wno-unused-command-line-argument -Iheaders src/*.c -o itsuki -lm
 
 # 100%
 echo -e "${GREEN} [====================] 100%  Compilacion exitosa.${NC}"
 echo ""
 echo -e "${GREEN}-------------------------------------------------------${NC}"
-echo -e "${GREEN} [OK] ./itsuki generado exitosamente ($HOST_ARCH | GCC: $GCC_ARCH)${NC}"
+echo -e "${GREEN} [OK] ./itsuki generado exitosamente ($HOST_ARCH | LLVM Clang)${NC}"
 echo -e "${GREEN}-------------------------------------------------------${NC}"
 echo ""
 echo "  Uso: ./itsuki run archivo.suki  o  ./itsuki --help"

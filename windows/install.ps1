@@ -44,38 +44,17 @@ $archName = if ($env:PROCESSOR_ARCHITEW6432 -eq "AMD64" -or $env:PROCESSOR_ARCHI
     "x86"
 }
 
-$gcc = Get-Command "gcc" -ErrorAction SilentlyContinue
-$gccMachine = "desconocido"
-$gccBits = $archBits
-$gccFlags = ""
-$multilibOk = 0
+$clang = Get-Command "clang" -ErrorAction SilentlyContinue
+$llvmVer = "desconocido"
+$llvmAvailable = 0
 
-if ($gcc) {
+if ($clang) {
+    $llvmAvailable = 1
     try {
-        $gccMachine = (& gcc -dumpmachine 2>$null).Trim()
+        $llvmVer = (& clang --version 2>$null | Select-Object -First 1).Trim()
     } catch {
-        $gccMachine = "desconocido"
+        $llvmVer = "desconocido"
     }
-
-    if ($gccMachine -match "64") {
-        $gccBits = 64
-        $gccFlags = "-m32"
-    } else {
-        $gccBits = 32
-        $gccFlags = ""
-    }
-
-    $probeSrc = Join-Path $env:TEMP "itsuki_probe_$([guid]::NewGuid().ToString('N')).c"
-    $probeExe = Join-Path $env:TEMP "itsuki_probe_$([guid]::NewGuid().ToString('N')).exe"
-    Set-Content -Path $probeSrc -Value "int main(void){return 0;}" -Encoding ascii
-
-    if ($gccBits -eq 64) {
-        & gcc -m32 $probeSrc -o $probeExe 2>$null
-        $multilibOk = if ($LASTEXITCODE -eq 0) { 1 } else { 0 }
-    } else {
-        $multilibOk = 1
-    }
-    Remove-Item $probeSrc, $probeExe -ErrorAction SilentlyContinue
 }
 
 # 40%
@@ -142,11 +121,8 @@ $archContent = @"
 os_name=windows
 os_bits=$archBits
 host_arch=$archName
-gcc_path=gcc
-gcc_arch=$gccMachine
-gcc_bits=$gccBits
-multilib_supported=$multilibOk
-gcc_flags=$gccFlags
+llvm_available=$llvmAvailable
+clang_path=clang
 "@
 Set-Content -Path $archConfPath -Value $archContent -Encoding ascii
 
@@ -181,7 +157,7 @@ Write-Host " =======================================================" -Foregroun
 Write-Host "  Ejecutable : $destBin" -ForegroundColor Gray
 Write-Host "  Runtime    : $libDir" -ForegroundColor Gray
 Write-Host "  Config     : $archConfPath" -ForegroundColor Gray
-Write-Host "  Toolchain  : $gccMachine" -ForegroundColor Gray
+Write-Host "  Backend    : LLVM / Clang ($llvmVer)" -ForegroundColor Gray
 Write-Host " -------------------------------------------------------" -ForegroundColor DarkGray
 Write-Host "  Comandos para comenzar:" -ForegroundColor White
 Write-Host "    itsuki run programa.suki   Compilar y ejecutar" -ForegroundColor Cyan

@@ -6,59 +6,88 @@ struct String {
     char* buffer;
     int length;
     int capacity;
+    char sso[16];
 };
 
-fn string_new() -> struct String*;
-fn string_from(src: char*) -> struct String*;
-fn string_from_int(val: int) -> struct String*;
-fn string_free(s: struct String*) -> void;
-fn string_init(s: struct String*, initial_cap: int) -> void;
-fn string_destroy(s: struct String*) -> void;
+func string_new() -> struct String*;
+func string_from(src: char*) -> struct String*;
+func string_from_int(val: int) -> struct String*;
+func string_free(s: struct String*) -> void;
+func string_init(s: struct String*, initial_cap: int) -> void;
+func string_destroy(s: struct String*) -> void;
 
-fn string_append(s: struct String*, text: char*) -> void;
-fn string_append_char(s: struct String*, c: int) -> void;
-fn string_append_n(s: struct String*, text: char*, n: int) -> void;
-fn string_append_int(s: struct String*, val: int) -> void;
-fn string_append_str(s: struct String*, other: struct String*) -> void;
-fn string_clear(s: struct String*) -> void;
-fn string_set(s: struct String*, text: char*) -> void;
+func string_append(s: struct String*, text: char*) -> void;
+func string_append_char(s: struct String*, c: int) -> void;
+func string_append_n(s: struct String*, text: char*, n: int) -> void;
+func string_append_int(s: struct String*, val: int) -> void;
+func string_append_str(s: struct String*, other: struct String*) -> void;
+func string_clear(s: struct String*) -> void;
+func string_set(s: struct String*, text: char*) -> void;
 
-fn string_length(s: struct String*) -> int;
-fn string_capacity(s: struct String*) -> int;
-fn string_c_str(s: struct String*) -> char*;
-fn string_get(s: struct String*, idx: int) -> int;
-fn string_set_char(s: struct String*, idx: int, c: int) -> void;
-fn string_equals(s1: struct String*, s2: struct String*) -> int;
-fn string_equals_c_str(s: struct String*, text: char*) -> int;
-fn string_clone(s: struct String*) -> struct String*;
+func string_length(s: struct String*) -> int;
+func string_capacity(s: struct String*) -> int;
+func string_c_str(s: struct String*) -> char*;
+func string_get(s: struct String*, idx: int) -> int;
+func string_set_char(s: struct String*, idx: int, c: int) -> void;
+func string_equals(s1: struct String*, s2: struct String*) -> int;
+func string_equals_c_str(s: struct String*, text: char*) -> int;
+func string_clone(s: struct String*) -> struct String*;
 
-fn str_concat(s1: char*, s2: char*) -> char*;
-fn str_repeat(s: char*, count: int) -> char*;
-fn str_copy(s: char*) -> char*;
+func str_concat(s1: char*, s2: char*) -> char*;
+func str_repeat(s: char*, count: int) -> char*;
+func str_copy(s: char*) -> char*;
 
-fn str_substring(src: char*, start: int, len: int) -> char*;
-fn str_slice(src: char*, start: int, end: int) -> char*;
+func str_substring(src: char*, start: int, len: int) -> char*;
+func str_slice(src: char*, start: int, end: int) -> char*;
 
-fn str_contains(haystack: char*, needle: char*) -> int;
-fn str_starts_with(str: char*, prefix: char*) -> int;
-fn str_ends_with(str: char*, suffix: char*) -> int;
-fn str_index_of(haystack: char*, needle: char*) -> int;
-fn str_last_index_of(haystack: char*, c: int) -> int;
-fn str_count_char(str: char*, c: int) -> int;
+func str_contains(haystack: char*, needle: char*) -> int;
+func str_starts_with(str: char*, prefix: char*) -> int;
+func str_ends_with(str: char*, suffix: char*) -> int;
+func str_index_of(haystack: char*, needle: char*) -> int;
+func str_last_index_of(haystack: char*, c: int) -> int;
+func str_count_char(str: char*, c: int) -> int;
 
-fn str_replace(src: char*, find: char*, replace_with: char*) -> char*;
-fn str_to_upper(src: char*) -> char*;
-fn str_to_lower(src: char*) -> char*;
-fn str_trim_left(src: char*) -> char*;
-fn str_trim_right(src: char*) -> char*;
-fn str_trim(src: char*) -> char*;
-fn str_reverse(src: char*) -> char*;
-fn str_pad_left(src: char*, total_len: int, pad_char: int) -> char*;
-fn str_pad_right(src: char*, total_len: int, pad_char: int) -> char*;
+func str_replace(src: char*, find: char*, replace_with: char*) -> char*;
+func str_to_upper(src: char*) -> char*;
+func str_to_lower(src: char*) -> char*;
+func str_trim_left(src: char*) -> char*;
+func str_trim_right(src: char*) -> char*;
+func str_trim(src: char*) -> char*;
+func str_reverse(src: char*) -> char*;
+func str_pad_left(src: char*, total_len: int, pad_char: int) -> char*;
+func str_pad_right(src: char*, total_len: int, pad_char: int) -> char*;
 
-fn str_compare(s1: char*, s2: char*) -> int;
-fn str_compare_ignore_case(s1: char*, s2: char*) -> int;
-fn str_is_empty(s: char*) -> int;
+func str_compare(s1: char*, s2: char*) -> int;
+func str_compare_ignore_case(s1: char*, s2: char*) -> int;
+func str_is_empty(s: char*) -> int;
 
-fn str_from_int(num: int) -> char*;
-fn str_to_int(s: char*) -> int;
+func str_from_int(num: int) -> char*;
+func str_to_int(s: char*) -> int;
+
+// ========================================================
+// StringView: Vistas de cadena de Cero Copia (Zero-Allocation Slices)
+// ========================================================
+struct StringView {
+    char* data;
+    int length;
+};
+
+func string_view_init(sv: struct StringView*, data: char*, len: int) -> void;
+func string_view_from_str(sv: struct StringView*, s: char*) -> void;
+func string_view_from_string(sv: struct StringView*, s: struct String*) -> void;
+func string_view_sub(dest: struct StringView*, src: struct StringView*, start: int, len: int) -> void;
+func string_view_slice(dest: struct StringView*, src: struct StringView*, start: int, end: int) -> void;
+func string_view_trim_left(dest: struct StringView*, src: struct StringView*) -> void;
+func string_view_trim_right(dest: struct StringView*, src: struct StringView*) -> void;
+func string_view_trim(dest: struct StringView*, src: struct StringView*) -> void;
+func string_view_starts_with(sv: struct StringView*, prefix: char*) -> int;
+func string_view_ends_with(sv: struct StringView*, suffix: char*) -> int;
+func string_view_equals(sv1: struct StringView*, sv2: struct StringView*) -> int;
+func string_view_equals_str(sv: struct StringView*, text: char*) -> int;
+func string_view_char_at(sv: struct StringView*, idx: int) -> int;
+func string_view_index_of(sv: struct StringView*, c: int) -> int;
+func string_view_to_string(sv: struct StringView*) -> struct String*;
+func string_view_to_cstr(sv: struct StringView*) -> char*;
+func string_view_print(sv: struct StringView*) -> void;
+func string_view_println(sv: struct StringView*) -> void;
+

@@ -30,6 +30,7 @@ int eval_const_expr(ASTNode* node, int* out_val);
 const char* resolve_typedef(const char* alias);
 void add_known_struct(const char* name);
 int is_known_struct(const char* name);
+const char* find_func_return_type(const char* name);
 
 void parser_reset(void);
 void add_discovered_source(const char* path);

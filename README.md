@@ -8,7 +8,7 @@
   <a href="https://discord.gg/K6SEpB7Pf5">
     <img src="https://img.shields.io/badge/Discord-Unirse%20a%20la%20Comunidad-7289DA?logo=discord&logoColor=white" alt="Discord">
   </a>
-  <img src="https://img.shields.io/badge/version-5.5.0-blue.svg" alt="Versión">
+  <img src="https://img.shields.io/badge/version-6.0.0-blue.svg" alt="Versión">
   <img src="https://img.shields.io/badge/arquitectura-x86_32%20%7C%20x86_64-brightgreen.svg" alt="Arquitectura">
   <img src="https://img.shields.io/badge/plataforma-Windows%20%7C%20Linux-orange.svg" alt="Plataforma">
   <img src="https://img.shields.io/badge/licencia-MIT-green.svg" alt="Licencia">
@@ -66,7 +66,7 @@ Crea un archivo llamado `hola.suki`:
 ```c
 #include <fundamental.huki>
 
-fn main() -> void {
+func main() -> void {
     printf("¡Hola, Mundo desde Itsuki!\n");
 }
 ```
@@ -85,7 +85,7 @@ itsuki build hola.suki -o mi_programa
 ```bash
 itsuki doctor
 ```
-*Muestra la arquitectura de la PC (64 o 32 bits), la versión de GCC en uso, los flags de enlace configurados y el estado del soporte multilib.*
+*Muestra la arquitectura de la PC (64 o 32 bits), la versión del backend LLVM / Clang en uso, los flags de enlace configurados y el estado del toolchain nativo.*
 
 ### Ejecutar pruebas con el Runner Integrado (`itsuki test`):
 ```bash
@@ -143,7 +143,7 @@ itsuki/
 │   ├── headers/           # Cabeceras C (.h)
 │   ├── lib/               # Runtime y librería estándar (<fundamental>, <math>, <string>, <ctypes>, <setjmp>, <time>, <c>)
 │   ├── src/               # Implementación en C (.c)
-│   ├── build.bat          # Script de compilación rápida (MinGW)
+│   ├── build.bat          # Script de compilación rápida (LLVM Clang)
 │   ├── install.bat        # Instalador automático para Windows (Batch)
 │   └── install.ps1        # Instalador automático para Windows (PowerShell)
 ├── .gitignore             # Filtro de archivos para Git
@@ -155,7 +155,7 @@ itsuki/
 
 ##  Contribuidores y Agradecimientos
 
-¡Un enorme agradecimiento a todas las personas que contribuyen y hacen posible el desarrollo y crecimiento de **Itsuki Programming Language**
+¡Un enorme agradecimiento a todas las personas que contribuyen y hacen posible el desarrollo y crecimiento de **Itsuki Programming Language**!
 
 <p align="center">
   <a href="https://github.com/Apolo1061/itsuki-lang/graphs/contributors">
@@ -164,12 +164,16 @@ itsuki/
 </p>
 
 <p align="center">
-  <a href="https://github.com/Apolo1061/itsuki-lang/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=Apolo1061/itsuki-lang" alt="Colaboradores de Itsuki" />
+  <a href="https://github.com/Apolo1061" title="Apolo1061">
+    <img src="https://images.weserv.nl/?url=github.com/Apolo1061.png&h=64&w=64&fit=cover&mask=circle" width="64" height="64" alt="Apolo1061" style="border-radius: 50%;" />
+  </a>
+  <a href="https://github.com/mateocollar" title="mateocollar">
+    <img src="https://images.weserv.nl/?url=github.com/mateocollar.png&h=64&w=64&fit=cover&mask=circle" width="64" height="64" alt="mateocollar" style="border-radius: 50%;" />
+  </a>
+  <a href="https://github.com/ManuelNBnv" title="ManuelNBnv">
+    <img src="https://images.weserv.nl/?url=github.com/ManuelNBnv.png&h=64&w=64&fit=cover&mask=circle" width="64" height="64" alt="ManuelNBnv" style="border-radius: 50%;" />
   </a>
 </p>
-
-
 
 ### 🤝 ¿Quieres contribuir al proyecto?
 ¡Toda ayuda es bienvenida! Puedes colaborar de diversas maneras:

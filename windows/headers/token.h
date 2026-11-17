@@ -16,7 +16,7 @@ typedef enum {
     TOKEN_STRUCT,      // struct
     TOKEN_VAR,         // var
     TOKEN_CONST,       // const
-    TOKEN_FN,          // fn
+    TOKEN_FN,          // func o fn
     TOKEN_RETURN,      // return
     TOKEN_INT,         // int
     TOKEN_FLOAT,       // float
@@ -28,6 +28,9 @@ typedef enum {
     TOKEN_UINT8,       // uint8
     TOKEN_INT16,       // int16
     TOKEN_INT8,        // int8
+    TOKEN_UNSIGNED,    // unsigned
+    TOKEN_LONG,        // long
+    TOKEN_SHORT,       // short
     TOKEN_VOID,        // void
     TOKEN_CHAR,        // char
     TOKEN_STRING_TYPE, // string
@@ -64,9 +67,14 @@ typedef enum {
     TOKEN_GOTO,        // goto
     TOKEN_SIZEOF,      // sizeof
     TOKEN_AUTO,        // auto
+    TOKEN_VIRTUAL,     // virtual
+    TOKEN_OVERRIDE,    // override
+    TOKEN_TRAIT,       // trait
+    TOKEN_INTERFACE,   // interface
 
     // Operadores y símbolos
     TOKEN_COLON_COLON, // ::
+    TOKEN_INHERIT,     // :-:
     TOKEN_ARROW,       // ->
     TOKEN_COLON,       // :
     TOKEN_SEMICOLON,   // ;
@@ -121,11 +129,13 @@ typedef enum {
     TOKEN_UNKNOWN
 } TokenType;
 
-typedef struct {
+typedef struct Token {
     TokenType type;
     char* value;
     int line;
     int column;
+    int is_allocated;
+    struct Token* next_free;
 } Token;
 
 #endif // TOKEN_H

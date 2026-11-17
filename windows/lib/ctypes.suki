@@ -6,98 +6,98 @@ namespace ctypes {
 
     // --- Funciones de Clasificacion de Caracteres ---
 
-    fn is_alnum(c: int) -> int {
+    func is_alnum(c: int) -> int {
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
             return 1;
         }
         return 0;
     }
 
-    fn is_alpha(c: int) -> int {
+    func is_alpha(c: int) -> int {
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
             return 1;
         }
         return 0;
     }
 
-    fn is_lower(c: int) -> int {
+    func is_lower(c: int) -> int {
         if (c >= 'a' && c <= 'z') {
             return 1;
         }
         return 0;
     }
 
-    fn is_upper(c: int) -> int {
+    func is_upper(c: int) -> int {
         if (c >= 'A' && c <= 'Z') {
             return 1;
         }
         return 0;
     }
 
-    fn is_digit(c: int) -> int {
+    func is_digit(c: int) -> int {
         if (c >= '0' && c <= '9') {
             return 1;
         }
         return 0;
     }
 
-    fn is_xdigit(c: int) -> int {
+    func is_xdigit(c: int) -> int {
         if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
             return 1;
         }
         return 0;
     }
 
-    fn is_octdigit(c: int) -> int {
+    func is_octdigit(c: int) -> int {
         if (c >= '0' && c <= '7') {
             return 1;
         }
         return 0;
     }
 
-    fn is_binary(c: int) -> int {
+    func is_binary(c: int) -> int {
         if (c == '0' || c == '1') {
             return 1;
         }
         return 0;
     }
 
-    fn is_cntrl(c: int) -> int {
+    func is_cntrl(c: int) -> int {
         if ((c >= 0 && c <= 31) || c == 127) {
             return 1;
         }
         return 0;
     }
 
-    fn is_graph(c: int) -> int {
+    func is_graph(c: int) -> int {
         if (c >= 33 && c <= 126) {
             return 1;
         }
         return 0;
     }
 
-    fn is_space(c: int) -> int {
+    func is_space(c: int) -> int {
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 11 || c == 12) {
             return 1;
         }
         return 0;
     }
 
-    fn is_blank(c: int) -> int {
+    func is_blank(c: int) -> int {
         if (c == ' ' || c == '\t') {
             return 1;
         }
         return 0;
     }
 
-    fn is_print(c: int) -> int {
+    func is_print(c: int) -> int {
         if (c >= 32 && c <= 126) {
             return 1;
         }
         return 0;
     }
 
-    fn is_punct(c: int) -> int {
+    func is_punct(c: int) -> int {
         if (c >= 33 && c <= 126) {
             if (!is_alnum(c)) {
                 return 1;
@@ -106,14 +106,14 @@ namespace ctypes {
         return 0;
     }
 
-    fn is_ascii(c: int) -> int {
+    func is_ascii(c: int) -> int {
         if (c >= 0 && c <= 127) {
             return 1;
         }
         return 0;
     }
 
-    fn is_vowel(c: int) -> int {
+    func is_vowel(c: int) -> int {
         if (c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' ||
             c == 'A' || c == 'E' || c == 'I' || c == 'O' || c == 'U') {
             return 1;
@@ -121,7 +121,7 @@ namespace ctypes {
         return 0;
     }
 
-    fn is_consonant(c: int) -> int {
+    func is_consonant(c: int) -> int {
         if (is_alpha(c)) {
             if (!is_vowel(c)) {
                 return 1;
@@ -132,25 +132,25 @@ namespace ctypes {
 
     // --- Funciones de Conversion y Manipulacion de Caracteres ---
 
-    fn to_lower(c: int) -> int {
+    func to_lower(c: int) -> int {
         if (c >= 'A' && c <= 'Z') {
             return c + 32;
         }
         return c;
     }
 
-    fn to_upper(c: int) -> int {
+    func to_upper(c: int) -> int {
         if (c >= 'a' && c <= 'z') {
             return c - 32;
         }
         return c;
     }
 
-    fn to_ascii(c: int) -> int {
+    func to_ascii(c: int) -> int {
         return c & 127;
     }
 
-    fn toggle_case(c: int) -> int {
+    func toggle_case(c: int) -> int {
         if (c >= 'A' && c <= 'Z') {
             return c + 32;
         }
@@ -160,14 +160,14 @@ namespace ctypes {
         return c;
     }
 
-    fn digit_to_int(c: int) -> int {
+    func digit_to_int(c: int) -> int {
         if (c >= '0' && c <= '9') {
             return c - '0';
         }
         return -1;
     }
 
-    fn xdigit_to_int(c: int) -> int {
+    func xdigit_to_int(c: int) -> int {
         if (c >= '0' && c <= '9') {
             return c - '0';
         }
@@ -180,14 +180,14 @@ namespace ctypes {
         return -1;
     }
 
-    fn int_to_digit(val: int) -> int {
+    func int_to_digit(val: int) -> int {
         if (val >= 0 && val <= 9) {
             return '0' + val;
         }
         return -1;
     }
 
-    fn int_to_xdigit(val: int, uppercase: int) -> int {
+    func int_to_xdigit(val: int, uppercase: int) -> int {
         if (val >= 0 && val <= 9) {
             return '0' + val;
         }
@@ -203,26 +203,26 @@ namespace ctypes {
 
     // --- Alias clasicos compatibles con C (ctype.h) ---
 
-    fn isalnum(c: int) -> int { return is_alnum(c); }
-    fn isalpha(c: int) -> int { return is_alpha(c); }
-    fn islower(c: int) -> int { return is_lower(c); }
-    fn isupper(c: int) -> int { return is_upper(c); }
-    fn isdigit(c: int) -> int { return is_digit(c); }
-    fn isxdigit(c: int) -> int { return is_xdigit(c); }
-    fn iscntrl(c: int) -> int { return is_cntrl(c); }
-    fn isgraph(c: int) -> int { return is_graph(c); }
-    fn isspace(c: int) -> int { return is_space(c); }
-    fn isblank(c: int) -> int { return is_blank(c); }
-    fn isprint(c: int) -> int { return is_print(c); }
-    fn ispunct(c: int) -> int { return is_punct(c); }
-    fn isascii(c: int) -> int { return is_ascii(c); }
-    fn tolower(c: int) -> int { return to_lower(c); }
-    fn toupper(c: int) -> int { return to_upper(c); }
-    fn toascii(c: int) -> int { return to_ascii(c); }
+    func isalnum(c: int) -> int { return is_alnum(c); }
+    func isalpha(c: int) -> int { return is_alpha(c); }
+    func islower(c: int) -> int { return is_lower(c); }
+    func isupper(c: int) -> int { return is_upper(c); }
+    func isdigit(c: int) -> int { return is_digit(c); }
+    func isxdigit(c: int) -> int { return is_xdigit(c); }
+    func iscntrl(c: int) -> int { return is_cntrl(c); }
+    func isgraph(c: int) -> int { return is_graph(c); }
+    func isspace(c: int) -> int { return is_space(c); }
+    func isblank(c: int) -> int { return is_blank(c); }
+    func isprint(c: int) -> int { return is_print(c); }
+    func ispunct(c: int) -> int { return is_punct(c); }
+    func isascii(c: int) -> int { return is_ascii(c); }
+    func tolower(c: int) -> int { return to_lower(c); }
+    func toupper(c: int) -> int { return to_upper(c); }
+    func toascii(c: int) -> int { return to_ascii(c); }
 
     // --- Predicados y utilidades para Cadenas ---
 
-    fn str_is_alpha(s: char*) -> int {
+    func str_is_alpha(s: char*) -> int {
         if (s == 0 || s[0] == 0) { return 0; }
         var i: int = 0;
         while (s[i] != 0) {
@@ -234,7 +234,7 @@ namespace ctypes {
         return 1;
     }
 
-    fn str_is_digit(s: char*) -> int {
+    func str_is_digit(s: char*) -> int {
         if (s == 0 || s[0] == 0) { return 0; }
         var i: int = 0;
         while (s[i] != 0) {
@@ -246,7 +246,7 @@ namespace ctypes {
         return 1;
     }
 
-    fn str_is_alnum(s: char*) -> int {
+    func str_is_alnum(s: char*) -> int {
         if (s == 0 || s[0] == 0) { return 0; }
         var i: int = 0;
         while (s[i] != 0) {
@@ -258,7 +258,7 @@ namespace ctypes {
         return 1;
     }
 
-    fn str_is_xdigit(s: char*) -> int {
+    func str_is_xdigit(s: char*) -> int {
         if (s == 0 || s[0] == 0) { return 0; }
         var i: int = 0;
         while (s[i] != 0) {
@@ -270,7 +270,7 @@ namespace ctypes {
         return 1;
     }
 
-    fn str_is_space(s: char*) -> int {
+    func str_is_space(s: char*) -> int {
         if (s == 0 || s[0] == 0) { return 0; }
         var i: int = 0;
         while (s[i] != 0) {
@@ -282,7 +282,7 @@ namespace ctypes {
         return 1;
     }
 
-    fn str_is_lower(s: char*) -> int {
+    func str_is_lower(s: char*) -> int {
         if (s == 0 || s[0] == 0) { return 0; }
         var i: int = 0;
         var has_alpha: int = 0;
@@ -298,7 +298,7 @@ namespace ctypes {
         return has_alpha;
     }
 
-    fn str_is_upper(s: char*) -> int {
+    func str_is_upper(s: char*) -> int {
         if (s == 0 || s[0] == 0) { return 0; }
         var i: int = 0;
         var has_alpha: int = 0;
@@ -314,7 +314,7 @@ namespace ctypes {
         return has_alpha;
     }
 
-    fn str_is_ascii(s: char*) -> int {
+    func str_is_ascii(s: char*) -> int {
         if (s == 0) { return 0; }
         var i: int = 0;
         while (s[i] != 0) {
@@ -326,7 +326,7 @@ namespace ctypes {
         return 1;
     }
 
-    fn str_count_digits(s: char*) -> int {
+    func str_count_digits(s: char*) -> int {
         if (s == 0) { return 0; }
         var i: int = 0;
         var count: int = 0;
@@ -339,7 +339,7 @@ namespace ctypes {
         return count;
     }
 
-    fn str_count_alpha(s: char*) -> int {
+    func str_count_alpha(s: char*) -> int {
         if (s == 0) { return 0; }
         var i: int = 0;
         var count: int = 0;
@@ -352,7 +352,7 @@ namespace ctypes {
         return count;
     }
 
-    fn str_count_spaces(s: char*) -> int {
+    func str_count_spaces(s: char*) -> int {
         if (s == 0) { return 0; }
         var i: int = 0;
         var count: int = 0;
@@ -367,19 +367,19 @@ namespace ctypes {
 }
 
 // Implementacion de los wrappers globales
-fn isalnum(c: int) -> int { return ctypes::is_alnum(c); }
-fn isalpha(c: int) -> int { return ctypes::is_alpha(c); }
-fn islower(c: int) -> int { return ctypes::is_lower(c); }
-fn isupper(c: int) -> int { return ctypes::is_upper(c); }
-fn isdigit(c: int) -> int { return ctypes::is_digit(c); }
-fn isxdigit(c: int) -> int { return ctypes::is_xdigit(c); }
-fn iscntrl(c: int) -> int { return ctypes::is_cntrl(c); }
-fn isgraph(c: int) -> int { return ctypes::is_graph(c); }
-fn isspace(c: int) -> int { return ctypes::is_space(c); }
-fn isblank(c: int) -> int { return ctypes::is_blank(c); }
-fn isprint(c: int) -> int { return ctypes::is_print(c); }
-fn ispunct(c: int) -> int { return ctypes::is_punct(c); }
-fn isascii(c: int) -> int { return ctypes::is_ascii(c); }
-fn tolower(c: int) -> int { return ctypes::to_lower(c); }
-fn toupper(c: int) -> int { return ctypes::to_upper(c); }
-fn toascii(c: int) -> int { return ctypes::to_ascii(c); }
+func isalnum(c: int) -> int { return ctypes::is_alnum(c); }
+func isalpha(c: int) -> int { return ctypes::is_alpha(c); }
+func islower(c: int) -> int { return ctypes::is_lower(c); }
+func isupper(c: int) -> int { return ctypes::is_upper(c); }
+func isdigit(c: int) -> int { return ctypes::is_digit(c); }
+func isxdigit(c: int) -> int { return ctypes::is_xdigit(c); }
+func iscntrl(c: int) -> int { return ctypes::is_cntrl(c); }
+func isgraph(c: int) -> int { return ctypes::is_graph(c); }
+func isspace(c: int) -> int { return ctypes::is_space(c); }
+func isblank(c: int) -> int { return ctypes::is_blank(c); }
+func isprint(c: int) -> int { return ctypes::is_print(c); }
+func ispunct(c: int) -> int { return ctypes::is_punct(c); }
+func isascii(c: int) -> int { return ctypes::is_ascii(c); }
+func tolower(c: int) -> int { return ctypes::to_lower(c); }
+func toupper(c: int) -> int { return ctypes::to_upper(c); }
+func toascii(c: int) -> int { return ctypes::to_ascii(c); }

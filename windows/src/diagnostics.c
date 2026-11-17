@@ -30,7 +30,11 @@ void diag_init(void) {
         }
     }
 #endif
-    if (!isatty(fileno(stdout)) && !isatty(fileno(stderr))) {
+    if (getenv("NO_COLOR") != NULL) {
+        colors_enabled = 0;
+    } else if (getenv("FORCE_COLOR") != NULL || getenv("ITSUKI_FORCE_COLOR") != NULL) {
+        colors_enabled = 1;
+    } else if (!isatty(fileno(stdout)) && !isatty(fileno(stderr))) {
         colors_enabled = 0;
     }
 }
@@ -41,6 +45,26 @@ void diag_set_colors_enabled(int enabled) {
 
 int diag_get_colors_enabled(void) {
     return colors_enabled;
+}
+
+#define ANSI_GOLD_BOLD "\033[1;38;2;255;215;0m"
+#define ANSI_PINK_BOLD "\033[1;38;2;255;105;180m"
+#define ANSI_RESET     "\033[0m"
+
+const char* diag_bracket_l(void) {
+    return colors_enabled ? (ANSI_GOLD_BOLD "[" ANSI_RESET) : "[";
+}
+
+const char* diag_bracket_r(void) {
+    return colors_enabled ? (ANSI_GOLD_BOLD "]" ANSI_RESET) : "]";
+}
+
+const char* itsuki_name(void) {
+    return colors_enabled ? (ANSI_PINK_BOLD "Itsuki" ANSI_RESET) : "Itsuki";
+}
+
+const char* itsuki_name_lower(void) {
+    return colors_enabled ? (ANSI_PINK_BOLD "itsuki" ANSI_RESET) : "itsuki";
 }
 
 void diag_suppress_warnings(int suppress) {

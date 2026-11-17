@@ -3,6 +3,7 @@
 #include "package_manager.h"
 #include "diagnostics.h"
 #include "arena.h"
+#include "arch_config.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,6 +62,9 @@ static const char* token_type_name(TokenType type) {
         case TOKEN_UINT8: return "'uint8'";
         case TOKEN_INT16: return "'int16'";
         case TOKEN_INT8: return "'int8'";
+        case TOKEN_UNSIGNED: return "'unsigned'";
+        case TOKEN_LONG: return "'long'";
+        case TOKEN_SHORT: return "'short'";
         case TOKEN_CHAR: return "'char'";
         case TOKEN_VOID: return "'void'";
         case TOKEN_BOOL: return "'bool'";
@@ -73,6 +77,7 @@ static const char* token_type_name(TokenType type) {
         case TOKEN_SEMICOLON: return "';'";
         case TOKEN_COLON: return "':'";
         case TOKEN_COLON_COLON: return "'::'";
+        case TOKEN_INHERIT: return "':-:'";
         case TOKEN_COMMA: return "','";
         case TOKEN_ASSIGN: return "'='";
         case TOKEN_LPAREN: return "'('";
@@ -89,11 +94,15 @@ static const char* token_type_name(TokenType type) {
         case TOKEN_ELSE: return "'else'";
         case TOKEN_WHILE: return "'while'";
         case TOKEN_FOR: return "'for'";
-        case TOKEN_FN: return "'fn'";
+        case TOKEN_FN: return "'func'";
         case TOKEN_STRUCT: return "'struct'";
         case TOKEN_UNION: return "'union'";
         case TOKEN_ENUM: return "'enum'";
         case TOKEN_CLASS: return "'class'";
+        case TOKEN_VIRTUAL: return "'virtual'";
+        case TOKEN_OVERRIDE: return "'override'";
+        case TOKEN_TRAIT: return "'trait'";
+        case TOKEN_INTERFACE: return "'interface'";
         case TOKEN_GOTO: return "'goto'";
         case TOKEN_EOF: return "fin de archivo";
         default: return "token";
@@ -108,8 +117,7 @@ void parser_synchronize(Parser* parser) {
     parser->panic_mode = 0;
     while (parser->current_token && parser->current_token->type != TOKEN_EOF) {
         if (parser->current_token->type == TOKEN_SEMICOLON) {
-            if (parser->current_token->value) free(parser->current_token->value);
-            free(parser->current_token);
+            token_free(parser->current_token);
             if (parser->peek_token != NULL) {
                 parser->current_token = parser->peek_token;
                 parser->peek_token = NULL;
@@ -121,6 +129,8 @@ void parser_synchronize(Parser* parser) {
 
         switch (parser->current_token->type) {
             case TOKEN_CLASS:
+            case TOKEN_TRAIT:
+            case TOKEN_INTERFACE:
             case TOKEN_STRUCT:
             case TOKEN_FN:
             case TOKEN_VAR:
@@ -137,8 +147,7 @@ void parser_synchronize(Parser* parser) {
                 break;
         }
 
-        if (parser->current_token->value) free(parser->current_token->value);
-        free(parser->current_token);
+        token_free(parser->current_token);
         if (parser->peek_token != NULL) {
             parser->current_token = parser->peek_token;
             parser->peek_token = NULL;
@@ -150,8 +159,7 @@ void parser_synchronize(Parser* parser) {
 
 void parser_eat(Parser* parser, TokenType type) {
     if (parser->current_token->type == type) {
-        if (parser->current_token->value) free(parser->current_token->value);
-        free(parser->current_token);
+        token_free(parser->current_token);
         if (parser->peek_token != NULL) {
             parser->current_token = parser->peek_token;
             parser->peek_token = NULL;
@@ -182,7 +190,7 @@ void parser_eat(Parser* parser, TokenType type) {
             if (tlen <= 0) tlen = 1;
             diag_error(parser->filename, parser->source_code, parser->current_token->line, col, tlen, msg, suggestion);
             if (parser->error_count >= (parser->max_errors > 0 ? parser->max_errors : 20)) {
-                fprintf(stderr, "\n[Itsuki] Limite maximo de errores alcanzado (%d). Deteniendo analisis sintactico.\n", parser->error_count);
+                fprintf(stderr, "\n%s %s %s Limite maximo de errores alcanzado (%d). Deteniendo analisis sintactico.\n", diag_bracket_l(), itsuki_name(), diag_bracket_r(), parser->error_count);
                 exit(1);
             }
         }
@@ -288,72 +296,119 @@ typedef struct {
 static TypedefDef typedef_table[MAX_TYPEDEFS];
 static int typedef_count = 0;
 
+#define PARSER_HASH_SIZE 1024
+static inline unsigned int parser_hash_str(const char* s) {
+    unsigned int h = 5381;
+    while (*s) h = ((h << 5) + h) + (unsigned char)(*s++);
+    return h;
+}
+
+static int struct_hash_head[PARSER_HASH_SIZE];
+static int struct_hash_next[MAX_KNOWN_STRUCTS];
+static int ns_hash_head[PARSER_HASH_SIZE];
+static int ns_hash_next[MAX_KNOWN_NAMESPACES];
+static int enum_hash_head[PARSER_HASH_SIZE];
+static int enum_hash_next[MAX_KNOWN_ENUMS];
+static int const_hash_head[PARSER_HASH_SIZE];
+static int const_hash_next[MAX_ENUM_CONSTANTS];
+static int hash_tables_inited = 0;
+
+static void init_parser_hash_tables(void) {
+    memset(struct_hash_head, -1, sizeof(struct_hash_head));
+    memset(ns_hash_head, -1, sizeof(ns_hash_head));
+    memset(enum_hash_head, -1, sizeof(enum_hash_head));
+    memset(const_hash_head, -1, sizeof(const_hash_head));
+    hash_tables_inited = 1;
+}
+
+static int is_known_namespace(const char* name);
+static int is_known_enum(const char* name);
+
 static void add_known_namespace(const char* name) {
     if (name == NULL) return;
-    for (int i = 0; i < known_namespaces_count; i++) {
-        if (strcmp(known_namespaces[i], name) == 0) return;
-    }
+    if (!hash_tables_inited) init_parser_hash_tables();
+    if (is_known_namespace(name)) return;
     if (known_namespaces_count < MAX_KNOWN_NAMESPACES) {
-        known_namespaces[known_namespaces_count++] = strdup(name);
+        int idx = known_namespaces_count++;
+        known_namespaces[idx] = strdup(name);
+        unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+        ns_hash_next[idx] = ns_hash_head[b];
+        ns_hash_head[b] = idx;
     }
 }
 
 static int is_known_namespace(const char* name) {
     if (name == NULL) return 0;
-    for (int i = 0; i < known_namespaces_count; i++) {
-        if (strcmp(known_namespaces[i], name) == 0) return 1;
+    if (!hash_tables_inited) init_parser_hash_tables();
+    unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+    for (int idx = ns_hash_head[b]; idx != -1; idx = ns_hash_next[idx]) {
+        if (strcmp(known_namespaces[idx], name) == 0) return 1;
     }
     return 0;
 }
 
 void add_known_struct(const char* name) {
     if (name == NULL) return;
-    for (int i = 0; i < known_struct_count; i++) {
-        if (strcmp(known_struct_names[i], name) == 0) return;
-    }
+    if (!hash_tables_inited) init_parser_hash_tables();
+    if (is_known_struct(name)) return;
     if (known_struct_count < MAX_KNOWN_STRUCTS) {
-        known_struct_names[known_struct_count++] = strdup(name);
+        int idx = known_struct_count++;
+        known_struct_names[idx] = strdup(name);
+        unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+        struct_hash_next[idx] = struct_hash_head[b];
+        struct_hash_head[b] = idx;
     }
 }
 
 int is_known_struct(const char* name) {
     if (name == NULL) return 0;
-    for (int i = 0; i < known_struct_count; i++) {
-        if (strcmp(known_struct_names[i], name) == 0) return 1;
+    if (!hash_tables_inited) init_parser_hash_tables();
+    unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+    for (int idx = struct_hash_head[b]; idx != -1; idx = struct_hash_next[idx]) {
+        if (strcmp(known_struct_names[idx], name) == 0) return 1;
     }
     return 0;
 }
 
 static void add_known_enum(const char* name) {
     if (name == NULL) return;
-    for (int i = 0; i < known_enum_count; i++) {
-        if (strcmp(known_enum_names[i], name) == 0) return;
-    }
+    if (!hash_tables_inited) init_parser_hash_tables();
+    if (is_known_enum(name)) return;
     if (known_enum_count < MAX_KNOWN_ENUMS) {
-        known_enum_names[known_enum_count++] = strdup(name);
+        int idx = known_enum_count++;
+        known_enum_names[idx] = strdup(name);
+        unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+        enum_hash_next[idx] = enum_hash_head[b];
+        enum_hash_head[b] = idx;
     }
 }
 
 static int is_known_enum(const char* name) {
     if (name == NULL) return 0;
-    for (int i = 0; i < known_enum_count; i++) {
-        if (strcmp(known_enum_names[i], name) == 0) return 1;
+    if (!hash_tables_inited) init_parser_hash_tables();
+    unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+    for (int idx = enum_hash_head[b]; idx != -1; idx = enum_hash_next[idx]) {
+        if (strcmp(known_enum_names[idx], name) == 0) return 1;
     }
     return 0;
 }
 
 void register_constant(const char* name, int value) {
     if (name == NULL) return;
-    for (int i = 0; i < enum_constant_count; i++) {
-        if (strcmp(enum_constants[i].name, name) == 0) {
-            enum_constants[i].value = value;
+    if (!hash_tables_inited) init_parser_hash_tables();
+    unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+    for (int idx = const_hash_head[b]; idx != -1; idx = const_hash_next[idx]) {
+        if (strcmp(enum_constants[idx].name, name) == 0) {
+            enum_constants[idx].value = value;
             return;
         }
     }
     if (enum_constant_count < MAX_ENUM_CONSTANTS) {
-        enum_constants[enum_constant_count].name = strdup(name);
-        enum_constants[enum_constant_count].value = value;
-        enum_constant_count++;
+        int idx = enum_constant_count++;
+        enum_constants[idx].name = strdup(name);
+        enum_constants[idx].value = value;
+        const_hash_next[idx] = const_hash_head[b];
+        const_hash_head[b] = idx;
     }
 }
 
@@ -363,9 +418,11 @@ static void register_enum_constant(const char* name, int value) {
 
 int find_constant(const char* name, int* out_val) {
     if (name == NULL) return 0;
-    for (int i = 0; i < enum_constant_count; i++) {
-        if (strcmp(enum_constants[i].name, name) == 0) {
-            if (out_val) *out_val = enum_constants[i].value;
+    if (!hash_tables_inited) init_parser_hash_tables();
+    unsigned int b = parser_hash_str(name) % PARSER_HASH_SIZE;
+    for (int idx = const_hash_head[b]; idx != -1; idx = const_hash_next[idx]) {
+        if (strcmp(enum_constants[idx].name, name) == 0) {
+            if (out_val) *out_val = enum_constants[idx].value;
             return 1;
         }
     }
@@ -403,6 +460,8 @@ void parser_reset(void) {
         free(enum_constants[i].name);
     }
     enum_constant_count = 0;
+
+    init_parser_hash_tables();
 
     add_known_namespace("fundamental");
     add_known_struct("fundamental::string");
@@ -534,6 +593,14 @@ static ASTNode* clone_and_substitute_ast(ASTNode* node, int param_count, char pa
     c->is_const = node->is_const;
     c->is_extern = node->is_extern;
     c->is_static = node->is_static;
+    c->is_virtual = node->is_virtual;
+    c->is_override = node->is_override;
+    c->is_trait = node->is_trait;
+    c->is_interface = node->is_interface;
+    c->is_float = node->is_float;
+    c->is_double = node->is_double;
+    c->is_64bit = node->is_64bit;
+    c->is_unsigned = node->is_unsigned;
 
     // Sustitución de tipo
     if (node->type_name != NULL) {
@@ -689,7 +756,7 @@ static void register_func_sig(const char* name, const char* ret_type) {
     known_func_sigs = sig;
 }
 
-static const char* find_func_return_type(const char* name) {
+const char* find_func_return_type(const char* name) {
     if (!name) return NULL;
     const char* base_name = name;
     const char* p = name;
@@ -723,24 +790,38 @@ static const char* find_func_return_type(const char* name) {
         return "int*";
     }
     if (strcmp(base_name, "sqrt") == 0 || strcmp(base_name, "sin") == 0 ||
-        strcmp(base_name, "cos") == 0 || strcmp(base_name, "pow") == 0) {
+        strcmp(base_name, "cos") == 0 || strcmp(base_name, "pow") == 0 ||
+        strcmp(base_name, "__builtin_sqrt") == 0) {
         return "double";
+    }
+    if (strcmp(base_name, "__builtin_popcount") == 0 ||
+        strcmp(base_name, "__builtin_bswap32") == 0 ||
+        strcmp(base_name, "__builtin_clz") == 0 ||
+        strcmp(base_name, "__builtin_ctz") == 0) {
+        return "int";
+    }
+    if (strcmp(base_name, "__builtin_bswap64") == 0) {
+        return "uint64";
     }
     return NULL;
 }
 
 static int parser_get_type_size(const char* tname) {
-    if (!tname) return 4;
+    if (!tname) return (arch_get_target_bits() == 64) ? 8 : 4;
     while (strncmp(tname, "const ", 6) == 0) tname += 6;
     while (*tname && isspace((unsigned char)*tname)) tname++;
-    if (strchr(tname, '*')) return 4;
+    int ptr_size = (arch_get_target_bits() == 64) ? 8 : 4;
+    if (strchr(tname, '*')) return ptr_size;
     if (strcmp(tname, "char") == 0 || strcmp(tname, "int8") == 0 ||
         strcmp(tname, "uint8") == 0 || strcmp(tname, "bool") == 0) return 1;
     if (strcmp(tname, "int16") == 0 || strcmp(tname, "uint16") == 0 || strcmp(tname, "short") == 0) return 2;
     if (strcmp(tname, "int") == 0 || strcmp(tname, "uint32") == 0 ||
         strcmp(tname, "int32") == 0 || strcmp(tname, "float") == 0) return 4;
     if (strcmp(tname, "double") == 0 || strcmp(tname, "int64") == 0 ||
-        strcmp(tname, "uint64") == 0 || strcmp(tname, "long long") == 0) return 8;
+        strcmp(tname, "uint64") == 0 || strcmp(tname, "long long") == 0 ||
+        strcmp(tname, "long") == 0) return 8;
+    if (strcmp(tname, "size_t") == 0 || strcmp(tname, "intptr_t") == 0 ||
+        strcmp(tname, "uintptr_t") == 0) return ptr_size;
     if (strcmp(tname, "void") == 0) return 0;
     return 4;
 }
@@ -874,10 +955,29 @@ static int is_primitive_type_token(TokenType t) {
             t == TOKEN_STRING_TYPE || t == TOKEN_FLOAT || t == TOKEN_DOUBLE ||
             t == TOKEN_INT64 || t == TOKEN_UINT64 || t == TOKEN_UINT32 ||
             t == TOKEN_UINT16 || t == TOKEN_UINT8 || t == TOKEN_INT16 || t == TOKEN_INT8 ||
+            t == TOKEN_UNSIGNED || t == TOKEN_LONG || t == TOKEN_SHORT ||
             t == TOKEN_AUTO);
 }
 
 char* parser_parse_type(Parser* parser) {
+    if (parser->current_token->type == TOKEN_LPAREN) {
+        parser_eat(parser, TOKEN_LPAREN);
+        char tuple_buf[512] = "(";
+        while (parser->current_token->type != TOKEN_RPAREN && parser->current_token->type != TOKEN_EOF) {
+            char* sub_t = parser_parse_type(parser);
+            if (strlen(tuple_buf) > 1) strcat(tuple_buf, ", ");
+            if (sub_t) {
+                strcat(tuple_buf, sub_t);
+                free(sub_t);
+            }
+            if (parser->current_token->type == TOKEN_COMMA) {
+                parser_eat(parser, TOKEN_COMMA);
+            }
+        }
+        parser_eat(parser, TOKEN_RPAREN);
+        strcat(tuple_buf, ")");
+        return strdup(tuple_buf);
+    }
     if (parser->current_token->type == TOKEN_AUTO) {
         parser_eat(parser, TOKEN_AUTO);
         return strdup("auto");
@@ -891,7 +991,9 @@ char* parser_parse_type(Parser* parser) {
     if (parser->current_token->type == TOKEN_STRUCT ||
         parser->current_token->type == TOKEN_UNION ||
         parser->current_token->type == TOKEN_ENUM ||
-        parser->current_token->type == TOKEN_CLASS) {
+        parser->current_token->type == TOKEN_CLASS ||
+        parser->current_token->type == TOKEN_TRAIT ||
+        parser->current_token->type == TOKEN_INTERFACE) {
         TokenType ptok = parser->current_token->type;
         parser_eat(parser, ptok);
         if (parser->current_token->type == TOKEN_IDENTIFIER) {
@@ -919,6 +1021,56 @@ char* parser_parse_type(Parser* parser) {
         } else {
             tname = parser_parse_scoped_identifier(parser);
         }
+    } else if (parser->current_token->type == TOKEN_UNSIGNED) {
+        parser_eat(parser, TOKEN_UNSIGNED);
+        if (parser->current_token->type == TOKEN_LONG) {
+            parser_eat(parser, TOKEN_LONG);
+            if (parser->current_token->type == TOKEN_LONG) {
+                parser_eat(parser, TOKEN_LONG); // unsigned long long
+            } else if (parser->current_token->type == TOKEN_INT) {
+                parser_eat(parser, TOKEN_INT);  // unsigned long int
+            }
+            tname = strdup("uint64");
+        } else if (parser->current_token->type == TOKEN_INT || parser->current_token->type == TOKEN_UINT32) {
+            parser_eat(parser, parser->current_token->type);
+            tname = strdup("uint32");
+        } else if (parser->current_token->type == TOKEN_SHORT || parser->current_token->type == TOKEN_INT16 || parser->current_token->type == TOKEN_UINT16) {
+            parser_eat(parser, parser->current_token->type);
+            if (parser->current_token->type == TOKEN_INT) parser_eat(parser, TOKEN_INT);
+            tname = strdup("uint16");
+        } else if (parser->current_token->type == TOKEN_CHAR || parser->current_token->type == TOKEN_INT8 || parser->current_token->type == TOKEN_UINT8) {
+            parser_eat(parser, parser->current_token->type);
+            tname = strdup("uint8");
+        } else if (parser->current_token->type == TOKEN_INT64 || parser->current_token->type == TOKEN_UINT64) {
+            parser_eat(parser, parser->current_token->type);
+            tname = strdup("uint64");
+        } else if (parser->current_token->type == TOKEN_FLOAT) {
+            parser_eat(parser, TOKEN_FLOAT);
+            tname = strdup("float");
+        } else if (parser->current_token->type == TOKEN_DOUBLE) {
+            parser_eat(parser, TOKEN_DOUBLE);
+            tname = strdup("double");
+        } else {
+            // 'unsigned' a secas equivale a 'unsigned int' -> uint32
+            tname = strdup("uint32");
+        }
+    } else if (parser->current_token->type == TOKEN_LONG) {
+        parser_eat(parser, TOKEN_LONG);
+        if (parser->current_token->type == TOKEN_LONG) {
+            parser_eat(parser, TOKEN_LONG); // long long
+        } else if (parser->current_token->type == TOKEN_INT) {
+            parser_eat(parser, TOKEN_INT);  // long int
+        } else if (parser->current_token->type == TOKEN_DOUBLE) {
+            parser_eat(parser, TOKEN_DOUBLE); // long double
+            tname = strdup("double");
+        }
+        if (!tname) tname = strdup("int64");
+    } else if (parser->current_token->type == TOKEN_SHORT) {
+        parser_eat(parser, TOKEN_SHORT);
+        if (parser->current_token->type == TOKEN_INT) {
+            parser_eat(parser, TOKEN_INT); // short int
+        }
+        tname = strdup("int16");
     } else if (is_primitive_type_token(parser->current_token->type)) {
         tname = strdup(parser->current_token->value);
         parser_eat(parser, parser->current_token->type);
@@ -1013,7 +1165,7 @@ static int is_type_start(Parser* parser) {
         int is_type = 0;
         if (is_primitive_type_token(next_t->type) ||
             next_t->type == TOKEN_STRUCT || next_t->type == TOKEN_UNION || next_t->type == TOKEN_ENUM ||
-            next_t->type == TOKEN_CLASS) {
+            next_t->type == TOKEN_CLASS || next_t->type == TOKEN_TRAIT || next_t->type == TOKEN_INTERFACE) {
             is_type = 1;
         } else if (next_t->type == TOKEN_IDENTIFIER) {
             if (is_known_struct(next_t->value) || is_known_enum(next_t->value) || is_known_typedef(next_t->value)) {
@@ -1022,19 +1174,19 @@ static int is_type_start(Parser* parser) {
         }
         free(next_t->value); free(next_t);
         if (parser->peek_token != NULL) {
-            free(parser->peek_token->value);
-            free(parser->peek_token);
+            token_free(parser->peek_token);
             parser->peek_token = NULL;
         }
         *(parser->lexer) = saved_l;
-        free(parser->current_token->value); free(parser->current_token);
+        token_free(parser->current_token);
         parser->current_token = saved_t;
         return is_type;
     }
     if (is_primitive_type_token(t)) {
         return 1;
     }
-    if (t == TOKEN_STRUCT || t == TOKEN_UNION || t == TOKEN_ENUM || t == TOKEN_CLASS) {
+    if (t == TOKEN_STRUCT || t == TOKEN_UNION || t == TOKEN_ENUM || t == TOKEN_CLASS ||
+        t == TOKEN_TRAIT || t == TOKEN_INTERFACE) {
         return 1;
     }
     if (t == TOKEN_IDENTIFIER) {
@@ -1068,8 +1220,7 @@ static int is_type_start(Parser* parser) {
             }
             
             *(parser->lexer) = saved_lexer;
-            free(parser->current_token->value);
-            free(parser->current_token);
+            token_free(parser->current_token);
             parser->current_token = saved_token;
             
             return is_type;
@@ -1081,7 +1232,9 @@ static int is_type_start(Parser* parser) {
 static int is_struct_or_union_def(Parser* parser) {
     if (parser->current_token->type != TOKEN_STRUCT &&
         parser->current_token->type != TOKEN_UNION &&
-        parser->current_token->type != TOKEN_CLASS) return 0;
+        parser->current_token->type != TOKEN_CLASS &&
+        parser->current_token->type != TOKEN_TRAIT &&
+        parser->current_token->type != TOKEN_INTERFACE) return 0;
     Lexer saved_l = *(parser->lexer);
     Token* saved_t = init_token(parser->current_token->type, strdup(parser->current_token->value), parser->current_token->line, parser->current_token->column);
     Token* t1 = lexer_get_next_token(parser->lexer);
@@ -1095,7 +1248,7 @@ static int is_struct_or_union_def(Parser* parser) {
     }
     free(t1->value); free(t1);
     *(parser->lexer) = saved_l;
-    free(parser->current_token->value); free(parser->current_token);
+    token_free(parser->current_token);
     parser->current_token = saved_t;
     return is_def;
 }
@@ -1115,7 +1268,7 @@ static int is_enum_def(Parser* parser) {
     }
     free(t1->value); free(t1);
     *(parser->lexer) = saved_l;
-    free(parser->current_token->value); free(parser->current_token);
+    token_free(parser->current_token);
     parser->current_token = saved_t;
     return is_def;
 }
@@ -1392,11 +1545,21 @@ static ASTNode* parser_parse_struct_common(Parser* parser, ASTNodeType node_type
                (node_type == AST_UNION ? "union" : "struct"), line);
         exit(1);
     }
+
+    char* base_name = NULL;
+    if (parser->current_token->type == TOKEN_INHERIT || parser->current_token->type == TOKEN_COLON) {
+        parser_eat(parser, parser->current_token->type);
+        if (parser->current_token->type == TOKEN_PUBLIC || parser->current_token->type == TOKEN_PRIVATE || parser->current_token->type == TOKEN_PROTECTED) {
+            parser_eat(parser, parser->current_token->type);
+        }
+        base_name = parser_parse_scoped_identifier(parser);
+    }
     
     parser_eat(parser, TOKEN_LBRACE);
     
     ASTNode* node = create_ast_node(node_type, line);
     node->name = struct_name;
+    node->base_class = base_name;
     add_known_struct(struct_name);
     if (parser->current_namespace) {
         node->namespace_prefix = strdup(parser->current_namespace);
@@ -1609,12 +1772,11 @@ ASTNode* parser_parse_typedef(Parser* parser) {
         }
         free(t1->value); free(t1);
         if (parser->peek_token != NULL) {
-            free(parser->peek_token->value);
-            free(parser->peek_token);
+            token_free(parser->peek_token);
             parser->peek_token = NULL;
         }
         *(parser->lexer) = saved_l;
-        free(parser->current_token->value); free(parser->current_token);
+        token_free(parser->current_token);
         parser->current_token = saved_t;
         
         if (has_brace) {
@@ -1646,12 +1808,11 @@ ASTNode* parser_parse_typedef(Parser* parser) {
         }
         free(t1->value); free(t1);
         if (parser->peek_token != NULL) {
-            free(parser->peek_token->value);
-            free(parser->peek_token);
+            token_free(parser->peek_token);
             parser->peek_token = NULL;
         }
         *(parser->lexer) = saved_l;
-        free(parser->current_token->value); free(parser->current_token);
+        token_free(parser->current_token);
         parser->current_token = saved_t;
         
         if (has_brace) {
@@ -1683,12 +1844,11 @@ ASTNode* parser_parse_typedef(Parser* parser) {
         }
         free(t1->value); free(t1);
         if (parser->peek_token != NULL) {
-            free(parser->peek_token->value);
-            free(parser->peek_token);
+            token_free(parser->peek_token);
             parser->peek_token = NULL;
         }
         *(parser->lexer) = saved_l;
-        free(parser->current_token->value); free(parser->current_token);
+        token_free(parser->current_token);
         parser->current_token = saved_t;
         
         if (has_brace) {
@@ -1719,6 +1879,9 @@ ASTNode* parser_parse_typedef(Parser* parser) {
         parser->current_token->type == TOKEN_UINT16 ||
         parser->current_token->type == TOKEN_UINT32 ||
         parser->current_token->type == TOKEN_UINT64 ||
+        parser->current_token->type == TOKEN_UNSIGNED ||
+        parser->current_token->type == TOKEN_LONG ||
+        parser->current_token->type == TOKEN_SHORT ||
         parser->current_token->type == TOKEN_FLOAT ||
         parser->current_token->type == TOKEN_DOUBLE) {
         alias_name = strdup(parser->current_token->value);
@@ -1787,13 +1950,24 @@ ASTNode* parser_parse_function(Parser* parser) {
     parser_eat(parser, TOKEN_FN);
     int is_inline = 0;
     int is_static = 0;
-    while (parser->current_token->type == TOKEN_INLINE || parser->current_token->type == TOKEN_STATIC) {
+    int is_virtual = 0;
+    int is_override = 0;
+    while (parser->current_token->type == TOKEN_INLINE ||
+           parser->current_token->type == TOKEN_STATIC ||
+           parser->current_token->type == TOKEN_VIRTUAL ||
+           parser->current_token->type == TOKEN_OVERRIDE) {
         if (parser->current_token->type == TOKEN_INLINE) {
             parser_eat(parser, TOKEN_INLINE);
             is_inline = 1;
         } else if (parser->current_token->type == TOKEN_STATIC) {
             parser_eat(parser, TOKEN_STATIC);
             is_static = 1;
+        } else if (parser->current_token->type == TOKEN_VIRTUAL) {
+            parser_eat(parser, TOKEN_VIRTUAL);
+            is_virtual = 1;
+        } else if (parser->current_token->type == TOKEN_OVERRIDE) {
+            parser_eat(parser, TOKEN_OVERRIDE);
+            is_override = 1;
         }
     }
     char* func_name = strdup(parser->current_token->value);
@@ -1886,6 +2060,16 @@ ASTNode* parser_parse_function(Parser* parser) {
                func_name, line);
         exit(1);
     }
+
+    while (parser->current_token->type == TOKEN_OVERRIDE || parser->current_token->type == TOKEN_VIRTUAL) {
+        if (parser->current_token->type == TOKEN_OVERRIDE) {
+            parser_eat(parser, TOKEN_OVERRIDE);
+            is_override = 1;
+        } else if (parser->current_token->type == TOKEN_VIRTUAL) {
+            parser_eat(parser, TOKEN_VIRTUAL);
+            is_virtual = 1;
+        }
+    }
     
     ASTNode* body = NULL;
     if (parser->current_token->type == TOKEN_SEMICOLON) {
@@ -1903,6 +2087,8 @@ ASTNode* parser_parse_function(Parser* parser) {
     func->body = body;
     func->is_inline = is_inline;
     func->is_static = is_static;
+    func->is_virtual = is_virtual || is_override;
+    func->is_override = is_override;
     if (parser->current_namespace) {
         func->namespace_prefix = strdup(parser->current_namespace);
     }
@@ -1925,9 +2111,13 @@ static ASTNode* parser_parse_class(Parser* parser) {
     char* base_name = NULL;
     int base_access = ACCESS_PUBLIC;
 
-    // Herencia opcional: class Derivada : [public|private|protected] Base
-    if (parser->current_token->type == TOKEN_COLON) {
-        parser_eat(parser, TOKEN_COLON);
+    // Herencia opcional: class Derivada :-: [public|private|protected] Base (o : por compatibilidad)
+    if (parser->current_token->type == TOKEN_INHERIT || parser->current_token->type == TOKEN_COLON) {
+        if (parser->current_token->type == TOKEN_INHERIT) {
+            parser_eat(parser, TOKEN_INHERIT);
+        } else {
+            parser_eat(parser, TOKEN_COLON);
+        }
         if (parser->current_token->type == TOKEN_PUBLIC) {
             base_access = ACCESS_PUBLIC;
             parser_eat(parser, TOKEN_PUBLIC);
@@ -1990,6 +2180,18 @@ static ASTNode* parser_parse_class(Parser* parser) {
         int is_method = 0;
         int is_dtor = 0;
         int is_ctor = 0;
+        int is_virtual = 0;
+        int is_override = 0;
+
+        while (parser->current_token->type == TOKEN_VIRTUAL || parser->current_token->type == TOKEN_OVERRIDE) {
+            if (parser->current_token->type == TOKEN_VIRTUAL) {
+                is_virtual = 1;
+                parser_eat(parser, TOKEN_VIRTUAL);
+            } else if (parser->current_token->type == TOKEN_OVERRIDE) {
+                is_override = 1;
+                parser_eat(parser, TOKEN_OVERRIDE);
+            }
+        }
 
         if (parser->current_token->type == TOKEN_FN) {
             is_method = 1;
@@ -2008,7 +2210,7 @@ static ASTNode* parser_parse_class(Parser* parser) {
             }
             free(next_t->value); free(next_t);
             *(parser->lexer) = saved_l;
-            free(parser->current_token->value); free(parser->current_token);
+            token_free(parser->current_token);
             parser->current_token = saved_t;
         } else if (is_type_start(parser)) {
             Lexer saved_l = *(parser->lexer);
@@ -2027,7 +2229,7 @@ static ASTNode* parser_parse_class(Parser* parser) {
             }
             free(t1->value); free(t1);
             *(parser->lexer) = saved_l;
-            free(parser->current_token->value); free(parser->current_token);
+            token_free(parser->current_token);
             parser->current_token = saved_t;
         }
 
@@ -2131,6 +2333,15 @@ static ASTNode* parser_parse_class(Parser* parser) {
                     if (parser->current_token->type == TOKEN_COMMA) parser_eat(parser, TOKEN_COMMA);
                 }
                 parser_eat(parser, TOKEN_RPAREN);
+                while (parser->current_token->type == TOKEN_OVERRIDE || parser->current_token->type == TOKEN_VIRTUAL) {
+                    if (parser->current_token->type == TOKEN_OVERRIDE) {
+                        is_override = 1;
+                        parser_eat(parser, TOKEN_OVERRIDE);
+                    } else if (parser->current_token->type == TOKEN_VIRTUAL) {
+                        is_virtual = 1;
+                        parser_eat(parser, TOKEN_VIRTUAL);
+                    }
+                }
                 parser_eat(parser, TOKEN_LBRACE);
                 ASTNode* body = parser_parse_block(parser);
                 parser_eat(parser, TOKEN_RBRACE);
@@ -2152,6 +2363,9 @@ static ASTNode* parser_parse_class(Parser* parser) {
             this_param->next = method->params;
             method->params = this_param;
 
+            if (is_virtual) method->is_virtual = 1;
+            if (is_override) method->is_override = 1;
+            if (method->is_override) method->is_virtual = 1;
             method->namespace_prefix = strdup(class_name);
             method->access_level = current_access;
 
@@ -2231,6 +2445,202 @@ static ASTNode* parser_parse_class(Parser* parser) {
     class_node->body = methods_head;
 
     return class_node;
+}
+
+static ASTNode* parser_parse_trait(Parser* parser) {
+    int line = parser->current_token->line;
+    int is_trait = (parser->current_token->type == TOKEN_TRAIT);
+    parser_eat(parser, parser->current_token->type);
+
+    char* trait_name = strdup(parser->current_token->value);
+    parser_eat(parser, TOKEN_IDENTIFIER);
+
+    char* base_name = NULL;
+    int base_access = ACCESS_PUBLIC;
+
+    if (parser->current_token->type == TOKEN_INHERIT || parser->current_token->type == TOKEN_COLON) {
+        if (parser->current_token->type == TOKEN_INHERIT) {
+            parser_eat(parser, TOKEN_INHERIT);
+        } else {
+            parser_eat(parser, TOKEN_COLON);
+        }
+        if (parser->current_token->type == TOKEN_PUBLIC) {
+            base_access = ACCESS_PUBLIC;
+            parser_eat(parser, TOKEN_PUBLIC);
+        } else if (parser->current_token->type == TOKEN_PRIVATE) {
+            base_access = ACCESS_PRIVATE;
+            parser_eat(parser, TOKEN_PRIVATE);
+        } else if (parser->current_token->type == TOKEN_PROTECTED) {
+            base_access = ACCESS_PROTECTED;
+            parser_eat(parser, TOKEN_PROTECTED);
+        }
+        base_name = parser_parse_scoped_identifier(parser);
+    }
+
+    add_known_struct(trait_name);
+    if (parser->current_namespace) {
+        char full[256];
+        sprintf(full, "%s::%s", parser->current_namespace, trait_name);
+        add_known_struct(full);
+    }
+
+    parser_eat(parser, TOKEN_LBRACE);
+
+    ASTNode* trait_node = create_ast_node(AST_TRAIT, line);
+    trait_node->name = trait_name;
+    trait_node->base_class = base_name;
+    trait_node->access_level = base_access;
+    trait_node->is_trait = is_trait ? 1 : 0;
+    trait_node->is_interface = is_trait ? 0 : 1;
+    if (parser->current_namespace) {
+        trait_node->namespace_prefix = strdup(parser->current_namespace);
+    }
+
+    ASTNode* methods_head = NULL;
+    ASTNode* last_method = NULL;
+
+    while (parser->current_token->type != TOKEN_RBRACE && parser->current_token->type != TOKEN_EOF) {
+        if (parser->current_token->type == TOKEN_PUBLIC || parser->current_token->type == TOKEN_PRIVATE || parser->current_token->type == TOKEN_PROTECTED) {
+            parser_eat(parser, parser->current_token->type);
+            if (parser->current_token->type == TOKEN_COLON) parser_eat(parser, TOKEN_COLON);
+            continue;
+        }
+
+        int mline = parser->current_token->line;
+        while (parser->current_token->type == TOKEN_VIRTUAL || parser->current_token->type == TOKEN_OVERRIDE) {
+            parser_eat(parser, parser->current_token->type);
+        }
+
+        char* ret_type = NULL;
+        char* mname = NULL;
+
+        if (parser->current_token->type == TOKEN_FN) {
+            parser_eat(parser, TOKEN_FN);
+            mname = strdup(parser->current_token->value);
+            parser_eat(parser, TOKEN_IDENTIFIER);
+            parser_eat(parser, TOKEN_LPAREN);
+            ASTNode* params_head = NULL;
+            ASTNode* last_param = NULL;
+            while (parser->current_token->type != TOKEN_RPAREN && parser->current_token->type != TOKEN_EOF) {
+                int pline = parser->current_token->line;
+                char* pname = NULL;
+                char* ptype = NULL;
+                if (is_type_start(parser)) {
+                    ptype = parser_parse_type(parser);
+                    pname = strdup(parser->current_token->value);
+                    parser_eat(parser, TOKEN_IDENTIFIER);
+                } else {
+                    if (parser->current_token->type == TOKEN_VAR) parser_eat(parser, TOKEN_VAR);
+                    pname = strdup(parser->current_token->value);
+                    parser_eat(parser, TOKEN_IDENTIFIER);
+                    parser_eat(parser, TOKEN_COLON);
+                    ptype = parser_parse_type(parser);
+                }
+                ASTNode* p = create_ast_node(AST_PARAM, pline);
+                p->name = pname;
+                p->type_name = ptype;
+                if (params_head == NULL) params_head = p;
+                else last_param->next = p;
+                last_param = p;
+                if (parser->current_token->type == TOKEN_COMMA) parser_eat(parser, TOKEN_COMMA);
+            }
+            parser_eat(parser, TOKEN_RPAREN);
+
+            if (parser->current_token->type == TOKEN_ARROW) {
+                parser_eat(parser, TOKEN_ARROW);
+                ret_type = parser_parse_type(parser);
+            } else if (parser->current_token->type == TOKEN_COLON) {
+                parser_eat(parser, TOKEN_COLON);
+                ret_type = parser_parse_type(parser);
+            } else {
+                ret_type = strdup("void");
+            }
+
+            ASTNode* body = NULL;
+            if (parser->current_token->type == TOKEN_LBRACE) {
+                parser_eat(parser, TOKEN_LBRACE);
+                body = parser_parse_block(parser);
+                parser_eat(parser, TOKEN_RBRACE);
+            }
+            if (parser->current_token->type == TOKEN_SEMICOLON) {
+                parser_eat(parser, TOKEN_SEMICOLON);
+            }
+
+            ASTNode* method = create_ast_node(AST_FUNCTION_DECLARATION, mline);
+            method->name = mname;
+            method->type_name = ret_type;
+            method->params = params_head;
+            method->body = body;
+            method->namespace_prefix = strdup(trait_name);
+            method->access_level = ACCESS_PUBLIC;
+
+            if (methods_head == NULL) methods_head = method;
+            else last_method->next = method;
+            last_method = method;
+
+        } else if (is_type_start(parser)) {
+            ret_type = parser_parse_type(parser);
+            mname = strdup(parser->current_token->value);
+            parser_eat(parser, TOKEN_IDENTIFIER);
+            parser_eat(parser, TOKEN_LPAREN);
+            ASTNode* params_head = NULL;
+            ASTNode* last_param = NULL;
+            while (parser->current_token->type != TOKEN_RPAREN && parser->current_token->type != TOKEN_EOF) {
+                int pline = parser->current_token->line;
+                char* pname = NULL;
+                char* ptype = NULL;
+                if (is_type_start(parser)) {
+                    ptype = parser_parse_type(parser);
+                    pname = strdup(parser->current_token->value);
+                    parser_eat(parser, TOKEN_IDENTIFIER);
+                } else {
+                    if (parser->current_token->type == TOKEN_VAR) parser_eat(parser, TOKEN_VAR);
+                    pname = strdup(parser->current_token->value);
+                    parser_eat(parser, TOKEN_IDENTIFIER);
+                    parser_eat(parser, TOKEN_COLON);
+                    ptype = parser_parse_type(parser);
+                }
+                ASTNode* p = create_ast_node(AST_PARAM, pline);
+                p->name = pname;
+                p->type_name = ptype;
+                if (params_head == NULL) params_head = p;
+                else last_param->next = p;
+                last_param = p;
+                if (parser->current_token->type == TOKEN_COMMA) parser_eat(parser, TOKEN_COMMA);
+            }
+            parser_eat(parser, TOKEN_RPAREN);
+
+            ASTNode* body = NULL;
+            if (parser->current_token->type == TOKEN_LBRACE) {
+                parser_eat(parser, TOKEN_LBRACE);
+                body = parser_parse_block(parser);
+                parser_eat(parser, TOKEN_RBRACE);
+            }
+            if (parser->current_token->type == TOKEN_SEMICOLON) {
+                parser_eat(parser, TOKEN_SEMICOLON);
+            }
+
+            ASTNode* method = create_ast_node(AST_FUNCTION_DECLARATION, mline);
+            method->name = mname;
+            method->type_name = ret_type;
+            method->params = params_head;
+            method->body = body;
+            method->namespace_prefix = strdup(trait_name);
+            method->access_level = ACCESS_PUBLIC;
+
+            if (methods_head == NULL) methods_head = method;
+            else last_method->next = method;
+            last_method = method;
+        } else {
+            parser_eat(parser, parser->current_token->type);
+        }
+    }
+
+    parser_eat(parser, TOKEN_RBRACE);
+    if (parser->current_token->type == TOKEN_SEMICOLON) parser_eat(parser, TOKEN_SEMICOLON);
+
+    trait_node->body = methods_head;
+    return trait_node;
 }
 
 static ASTNode* parser_parse_statement_or_block(Parser* parser);
@@ -2346,7 +2756,10 @@ static ASTNode* parser_parse_primary(Parser* parser) {
     if (parser->current_token->type == TOKEN_NUMBER) {
         ASTNode* node = create_ast_node(AST_NUMBER, line);
         node->column = parser->current_token->column;
-        node->int_value = atoi(parser->current_token->value);
+        node->int_value = strtoll(parser->current_token->value, NULL, 0);
+        if ((unsigned long long)node->int_value > 2147483647ULL) {
+            node->is_64bit = 1;
+        }
         parser_eat(parser, TOKEN_NUMBER);
         return node;
     }
@@ -2382,8 +2795,24 @@ static ASTNode* parser_parse_primary(Parser* parser) {
         return node;
     }
     if (parser->current_token->type == TOKEN_LPAREN) {
+        int lparen_line = parser->current_token->line;
+        int lparen_col = parser->current_token->column;
         parser_eat(parser, TOKEN_LPAREN);
         ASTNode* expr = parser_parse_expression(parser);
+        if (parser->current_token->type == TOKEN_COMMA) {
+            ASTNode* tuple_node = create_ast_node(AST_TUPLE, lparen_line);
+            tuple_node->column = lparen_col;
+            tuple_node->args = expr;
+            ASTNode* curr = expr;
+            while (parser->current_token->type == TOKEN_COMMA) {
+                parser_eat(parser, TOKEN_COMMA);
+                ASTNode* next_elem = parser_parse_expression(parser);
+                curr->next = next_elem;
+                curr = next_elem;
+            }
+            parser_eat(parser, TOKEN_RPAREN);
+            return tuple_node;
+        }
         parser_eat(parser, TOKEN_RPAREN);
         return expr;
     }
@@ -2553,10 +2982,12 @@ static ASTNode* parser_parse_postfix(Parser* parser) {
 
 static ASTNode* parser_parse_unary(Parser* parser) {
     int line = parser->current_token->line;
+    int col = parser->current_token->column;
     if (parser->current_token->type == TOKEN_AMPERSAND) {
         parser_eat(parser, TOKEN_AMPERSAND);
         ASTNode* operand = parser_parse_unary(parser);
         ASTNode* u = create_ast_node(AST_UNARY_EXPR, line);
+        u->column = col;
         u->op = '&';
         u->left = operand;
         return u;
@@ -2565,6 +2996,7 @@ static ASTNode* parser_parse_unary(Parser* parser) {
         parser_eat(parser, TOKEN_STAR);
         ASTNode* operand = parser_parse_unary(parser);
         ASTNode* u = create_ast_node(AST_UNARY_EXPR, line);
+        u->column = col;
         u->op = '*';
         u->left = operand;
         return u;
@@ -2573,6 +3005,7 @@ static ASTNode* parser_parse_unary(Parser* parser) {
         parser_eat(parser, TOKEN_MINUS);
         ASTNode* operand = parser_parse_unary(parser);
         ASTNode* u = create_ast_node(AST_UNARY_EXPR, line);
+        u->column = col;
         u->op = '-';
         u->left = operand;
         return u;
@@ -2581,6 +3014,7 @@ static ASTNode* parser_parse_unary(Parser* parser) {
         parser_eat(parser, TOKEN_BANG);
         ASTNode* operand = parser_parse_unary(parser);
         ASTNode* u = create_ast_node(AST_UNARY_EXPR, line);
+        u->column = col;
         u->op = '!';
         strcpy(u->op_str, "!");
         u->left = operand;
@@ -2590,6 +3024,7 @@ static ASTNode* parser_parse_unary(Parser* parser) {
         parser_eat(parser, TOKEN_TILDE);
         ASTNode* operand = parser_parse_unary(parser);
         ASTNode* u = create_ast_node(AST_UNARY_EXPR, line);
+        u->column = col;
         u->op = '~';
         strcpy(u->op_str, "~");
         u->left = operand;
@@ -2803,6 +3238,7 @@ static ASTNode* parser_parse_expression(Parser* parser) {
     int is_assignable = (left->type == AST_IDENTIFIER || 
                          left->type == AST_MEMBER_EXPR ||
                          left->type == AST_INDEX_EXPR ||
+                         left->type == AST_TUPLE ||
                          (left->type == AST_UNARY_EXPR && left->op == '*'));
     if (is_assignable) {
         TokenType t = parser->current_token->type;
@@ -2810,6 +3246,12 @@ static ASTNode* parser_parse_expression(Parser* parser) {
             int line = parser->current_token->line;
             parser_eat(parser, TOKEN_ASSIGN);
             ASTNode* value = parser_parse_expression(parser);
+            if (left->type == AST_TUPLE) {
+                ASTNode* t_assign = create_ast_node(AST_TUPLE_ASSIGNMENT, line);
+                t_assign->params = left->args;
+                t_assign->init_value = value;
+                return t_assign;
+            }
             ASTNode* assign = create_ast_node(AST_ASSIGNMENT, line);
             assign->left = left;
             assign->init_value = value;
@@ -2857,6 +3299,40 @@ static ASTNode* parser_parse_var_declaration(Parser* parser) {
         parser_eat(parser, parser->current_token->type);
     }
     
+    if (parser->current_token->type == TOKEN_LPAREN) {
+        parser_eat(parser, TOKEN_LPAREN);
+        ASTNode* tuple_decl = create_ast_node(AST_TUPLE_VAR_DECL, line);
+        ASTNode* names_head = NULL;
+        ASTNode* names_tail = NULL;
+        while (parser->current_token->type != TOKEN_RPAREN && parser->current_token->type != TOKEN_EOF) {
+            int elem_line = parser->current_token->line;
+            int elem_col = parser->current_token->column;
+            char* elem_name = strdup(parser->current_token->value);
+            parser_eat(parser, TOKEN_IDENTIFIER);
+            char* elem_type = NULL;
+            if (parser->current_token->type == TOKEN_COLON) {
+                parser_eat(parser, TOKEN_COLON);
+                elem_type = parser_parse_type(parser);
+            }
+            ASTNode* item = create_ast_node(AST_VAR_DECLARATION, elem_line);
+            item->column = elem_col;
+            item->name = elem_name;
+            item->type_name = elem_type ? elem_type : strdup("auto");
+            if (!names_head) names_head = item;
+            else names_tail->next = item;
+            names_tail = item;
+            if (parser->current_token->type == TOKEN_COMMA) {
+                parser_eat(parser, TOKEN_COMMA);
+            }
+        }
+        parser_eat(parser, TOKEN_RPAREN);
+        parser_eat(parser, TOKEN_ASSIGN);
+        tuple_decl->params = names_head;
+        tuple_decl->init_value = parser_parse_expression(parser);
+        parser_eat(parser, TOKEN_SEMICOLON);
+        return tuple_decl;
+    }
+
     char* var_name = NULL;
     char* vtype = NULL;
     
@@ -2954,7 +3430,7 @@ static ASTNode* parser_parse_var_declaration(Parser* parser) {
         if (vtype) free(vtype);
         vtype = NULL;
         if (init_expr) {
-            if (init_expr->type == AST_STRING) {
+            if (init_expr->type == AST_STRING || init_expr->type == AST_INTERPOLATED_STRING) {
                 vtype = strdup("char*");
             } else if (init_expr->type == AST_NULL) {
                 vtype = strdup("void*");
@@ -2975,7 +3451,7 @@ static ASTNode* parser_parse_var_declaration(Parser* parser) {
                 if (init_expr->op == 'E' || init_expr->op == 'N' ||
                     init_expr->op == '<' || init_expr->op == '>' ||
                     init_expr->op == 'L' || init_expr->op == 'G' ||
-                    (init_expr->op_str && (strcmp(init_expr->op_str, "==") == 0 || strcmp(init_expr->op_str, "!=") == 0 ||
+                    (init_expr->op_str[0] != '\0' && (strcmp(init_expr->op_str, "==") == 0 || strcmp(init_expr->op_str, "!=") == 0 ||
                                            strcmp(init_expr->op_str, "<=") == 0 || strcmp(init_expr->op_str, ">=") == 0 ||
                                            strcmp(init_expr->op_str, "&&") == 0 || strcmp(init_expr->op_str, "||") == 0))) {
                     vtype = strdup("bool");
@@ -3085,7 +3561,8 @@ static ASTNode* parser_parse_template_declaration(Parser* parser) {
     char params[8][64];
     int pcount = 0;
     while (parser->current_token->type != TOKEN_RANGLE && parser->current_token->type != TOKEN_EOF) {
-        if (parser->current_token->type == TOKEN_TYPENAME || parser->current_token->type == TOKEN_CLASS) {
+        if (parser->current_token->type == TOKEN_TYPENAME || parser->current_token->type == TOKEN_CLASS ||
+            parser->current_token->type == TOKEN_TRAIT || parser->current_token->type == TOKEN_INTERFACE) {
             parser_eat(parser, parser->current_token->type);
         }
         if (parser->current_token->type == TOKEN_IDENTIFIER) {
@@ -3096,6 +3573,11 @@ static ASTNode* parser_parse_template_declaration(Parser* parser) {
                 pcount++;
             }
             parser_eat(parser, TOKEN_IDENTIFIER);
+            if (parser->current_token->type == TOKEN_INHERIT || parser->current_token->type == TOKEN_COLON) {
+                parser_eat(parser, parser->current_token->type);
+                char* trait_bound = parser_parse_scoped_identifier(parser);
+                free(trait_bound);
+            }
         } else {
             printf("Error de sintaxis: se esperaba identificador de parametro de plantilla en la linea %d\n", parser->current_token->line);
             exit(1);
@@ -3116,6 +3598,9 @@ static ASTNode* parser_parse_template_declaration(Parser* parser) {
         is_sc = 2;
     } else if (parser->current_token->type == TOKEN_UNION) {
         decl = parser_parse_union(parser);
+        is_sc = 1;
+    } else if (parser->current_token->type == TOKEN_TRAIT || parser->current_token->type == TOKEN_INTERFACE) {
+        decl = parser_parse_trait(parser);
         is_sc = 1;
     } else if (parser->current_token->type == TOKEN_FN) {
         decl = parser_parse_function(parser);
@@ -3164,7 +3649,7 @@ static ASTNode* parser_parse_template_declaration(Parser* parser) {
     } else {
         decl = parser_parse_declaration(parser);
         if (decl != NULL) {
-            is_sc = (decl->type == AST_CLASS ? 2 : (decl->type == AST_STRUCT || decl->type == AST_UNION ? 1 : 0));
+            is_sc = (decl->type == AST_CLASS ? 2 : (decl->type == AST_STRUCT || decl->type == AST_UNION || decl->type == AST_TRAIT ? 1 : 0));
         }
     }
     
@@ -3493,6 +3978,9 @@ static ASTNode* parser_parse_declaration(Parser* parser) {
     if (parser->current_token->type == TOKEN_CLASS) {
         return parser_parse_class(parser);
     }
+    if (parser->current_token->type == TOKEN_TRAIT || parser->current_token->type == TOKEN_INTERFACE) {
+        return parser_parse_trait(parser);
+    }
     if (parser->current_token->type == TOKEN_STRUCT) {
         return parser_parse_struct(parser);
     }
@@ -3508,12 +3996,22 @@ static ASTNode* parser_parse_declaration(Parser* parser) {
     int is_inline = 0;
     int is_extern = 0;
     int is_static = 0;
+    int is_virtual = 0;
+    int is_override = 0;
     while (parser->current_token->type == TOKEN_INLINE ||
            parser->current_token->type == TOKEN_EXTERN ||
-           parser->current_token->type == TOKEN_STATIC) {
+           parser->current_token->type == TOKEN_STATIC ||
+           parser->current_token->type == TOKEN_VIRTUAL ||
+           parser->current_token->type == TOKEN_OVERRIDE) {
         if (parser->current_token->type == TOKEN_INLINE) {
             parser_eat(parser, TOKEN_INLINE);
             is_inline = 1;
+        } else if (parser->current_token->type == TOKEN_VIRTUAL) {
+            parser_eat(parser, TOKEN_VIRTUAL);
+            is_virtual = 1;
+        } else if (parser->current_token->type == TOKEN_OVERRIDE) {
+            parser_eat(parser, TOKEN_OVERRIDE);
+            is_override = 1;
         } else if (parser->current_token->type == TOKEN_EXTERN) {
             parser_eat(parser, TOKEN_EXTERN);
             is_extern = 1;
@@ -3556,6 +4054,13 @@ static ASTNode* parser_parse_declaration(Parser* parser) {
         }
         if (is_static) {
             func->is_static = 1;
+        }
+        if (is_virtual) {
+            func->is_virtual = 1;
+        }
+        if (is_override) {
+            func->is_override = 1;
+            func->is_virtual = 1;
         }
         return func;
     }

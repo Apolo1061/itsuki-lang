@@ -12,5 +12,7 @@ int generator_get_target_bits(void);
 const char* generator_get_inline_c_file(void);
 int generator_get_peephole_optimizations_count(void);
 void generator_set_context(const char* filename, const char* source_code);
+void generator_set_debug_info(int enabled);
+int generator_get_debug_info(void);
 
 #endif // GENERATOR_H

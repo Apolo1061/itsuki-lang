@@ -11,6 +11,10 @@ typedef enum {
 void diag_init(void);
 void diag_set_colors_enabled(int enabled);
 int diag_get_colors_enabled(void);
+const char* diag_bracket_l(void);
+const char* diag_bracket_r(void);
+const char* itsuki_name(void);
+const char* itsuki_name_lower(void);
 void diag_suppress_warnings(int suppress);
 int diag_are_warnings_suppressed(void);
 
